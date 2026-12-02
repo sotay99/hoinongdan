@@ -42,7 +42,12 @@ Trọng tâm là **module Biểu mẫu** (gần giống Google Forms), lấy mã
 (`src/js/app/14c-survey.js`), cùng module Tập huấn bằng AI (`src/js/app/19-training.js`).
 
 - **Tên app:** Sổ tay Dân Quân Tự Vệ (tên ngắn: Sổ tay DQTV)
-- **Slogan:** "Học mọi lúc – Nắm mọi lệnh – Sẵn sàng mọi nơi"
+- **Slogan:** "Học mọi lúc – Quán triệt mọi nơi"; dòng phụ: "Mỗi chiến sĩ một cuốn sổ tay học tập luôn bên mình"
+- **Lĩnh vực ứng dụng** (lấy học tập làm trọng tâm): học tập chính trị (nghị quyết, đường lối của Đảng, chính sách,
+  pháp luật của Nhà nước); học Luật Dân quân tự vệ cùng nghị định, thông tư hướng dẫn (không gồm tài liệu mật);
+  quán triệt nội dung cũ và mới trong đơn vị; kiểm tra lý thuyết sau huấn luyện; thi tìm hiểu (truyền thống,
+  lịch sử địa phương, ngày lễ lớn); kỹ năng phòng chống thiên tai, cứu hộ cứu nạn, phòng cháy chữa cháy;
+  an toàn không gian mạng; ôn luyện thường xuyên; lắng nghe ý kiến cấp dưới; tiếp nhận trình báo của chiến sĩ
 - **Chi phí:** chủ dự án tự làm cùng Claude, miễn phí. Bỏ qua cột "Báo giá" trong bảng
   tính ý tưởng gốc (Google Sheet "APP DÂN QUÂN TỰ VỆ").
 
@@ -371,7 +376,7 @@ và bắt đầu dựng.
   lõi `01`–`07`, `CLAUDE.md`, `scripts/`, `.github/workflows/`.
 - Kế hoạch nâng cấp AI của hoinongdan (6 giai đoạn: Secret Manager, hàm `aiGemini`, `callAI` dùng chung,
   giảm token, ngoại lệ gia sư + App Check, dọn dẹp). App DQTV làm theo kiến trúc đích của kế hoạch này.
-- Bản đề xuất trình cấp trên (Word, 2 trang): Google Drive "So-tay-DQTV-De-xuat.docx".
+- Bản đề xuất trình cấp trên (Word, 2 trang): Google Drive "So-tay-DQTV-De-xuat-ban-3.docx" (bản mới nhất).
 
 ## 11. Lịch sử thay đổi
 
@@ -380,3 +385,5 @@ và bắt đầu dựng.
   cây đơn vị, duyệt chiến sĩ, đã đọc/đã nắm, ai chưa làm. Chiến sĩ không còn tài khoản, vào bằng
   mã đơn vị + mật khẩu (bắt buộc). Bảng tin đổi thành Tin tức chỉ đọc. Trọng tâm là Biểu mẫu và
   Kết quả học tập. Thêm cảnh báo cấm tài liệu mật. Bỏ danh mục ấp/thôn.
+- **02/12/2026 (sau):** đổi slogan thành "Học mọi lúc – Quán triệt mọi nơi"; thêm danh sách lĩnh vực ứng dụng
+  (bản đề xuất có mục 3 "Ứng dụng vào các lĩnh vực").
