@@ -31,8 +31,11 @@ cùng của Google Cloud Console đang chọn đúng dự án **congtachoinongda
      trình duyệt đọc/ghi. Đây CHÍNH LÀ điều ta muốn: chỉ máy chủ đếm được hạn mức,
      người dùng không tự xoá số đếm của mình được.
    - Bấm **Tạo**.
-3. **Nếu Firestore đã có sẵn từ trước:** mở tab **Quy tắc (Rules)**, chụp ảnh gửi
-   cho Claude. **Đừng tự sửa gì.**
+3. **Nếu Firestore đã có sẵn từ trước** (dự án này ĐÃ có — luật hiện tại chỉ mở cho
+   `system_knowledge`, `communes/.../shared_notes`, `users/.../super_notes`): **không
+   cần làm gì**. Bộ sưu tập `ai_usage_days` không khớp luật nào nên trình duyệt tự
+   động bị cấm — đúng điều ta muốn. **Đừng thêm luật nào cho `ai_usage_days`**, và
+   đừng thêm luật "bắt mọi đường dẫn" kiểu `match /{document=**}`.
 
 ### Bước 2 — Bật các API cần thiết
 
@@ -64,11 +67,18 @@ hiện **Quản lý (Manage)** nghĩa là đã bật sẵn, bỏ qua.
 **Không** gửi khoá cho Claude, **không** dán khoá vào màn hình "Cấu hình AI" cũ trong
 app, **không** dán vào bất kỳ đâu khác.
 
-*(Nên làm thêm, không bắt buộc)* Hạn chế khoá chỉ dùng được cho Gemini: mở
-`https://console.cloud.google.com/apis/credentials` **ở đúng dự án chứa khoá** →
-bấm vào khoá → **Hạn chế API (API restrictions)** → **Hạn chế khoá** → chỉ tích
-**Generative Language API** → Lưu. Phần "Hạn chế ứng dụng" để **Không (None)** vì khoá
-được gọi từ máy chủ, không phải từ trình duyệt.
+*(Không bắt buộc — có thể BỎ QUA hẳn)* Hạn chế khoá Gemini chỉ dùng được cho Gemini.
+
+⚠️ **Tuyệt đối không sửa khoá "Browser key (auto created by Firebase)"** trong dự án
+`congtachoinongdan`. Đó KHÔNG phải khoá Gemini — đó là khoá Firebase mà app dùng để
+đăng nhập, đọc dữ liệu... Hạn chế nhầm khoá đó là cả app hỏng.
+
+Khoá Gemini nằm ở **dự án riêng mà Google AI Studio tạo ra** (tên thường dạng
+`gen-lang-client-...`). Muốn hạn chế thì: mở `https://aistudio.google.com/apikey` →
+xem khoá mới thuộc dự án nào → trên Cloud Console đổi sang ĐÚNG dự án đó (nút chọn dự
+án ở góc trên) → **APIs & Services → Credentials** → bấm vào khoá → **API
+restrictions → Restrict key** → chỉ chọn **Generative Language API** → **Save**.
+Khoá tạo từ AI Studio thường đã được giới hạn sẵn như vậy, nên bỏ qua bước này cũng không sao.
 
 ### Bước 4 — Cấp quyền cho tài khoản triển khai của GitHub Actions
 
@@ -77,11 +87,11 @@ Lần này nó cần thêm quyền: đọc bí mật `GEMINI_API_KEY` để gắ
 cho app gọi được.
 
 1. Mở `https://console.cloud.google.com/iam-admin/iam?project=congtachoinongdan`
-2. Tìm dòng tài khoản dịch vụ dùng cho GitHub Actions — thường có email bắt đầu
-   bằng `github-action-...@congtachoinongdan.iam.gserviceaccount.com`. Nếu không
-   chắc là dòng nào: chụp ảnh danh sách (chỉ có tên và vai trò, không có khoá —
-   an toàn để gửi) gửi cho Claude.
-3. Xem cột **Vai trò (Role)** của dòng đó:
+2. Tìm dòng tài khoản dịch vụ dùng cho GitHub Actions. Dự án này KHÔNG có tài khoản
+   `github-action-...`; nhiều khả năng GitHub Actions đang dùng khoá của
+   **`firebase-adminsdk-fbsvc@congtachoinongdan.iam.gserviceaccount.com`**
+   (tài khoản duy nhất do người tạo ra, ngoài các tài khoản mặc định của Google).
+3. Bấm **bút chì** ở dòng `firebase-adminsdk-fbsvc` để xem vai trò của nó:
    - Nếu có **Chủ sở hữu (Owner)** → không cần làm gì thêm, sang Bước 5.
    - Nếu không: bấm biểu tượng **bút chì** ở dòng đó → **+ Thêm vai trò khác** và
      thêm từng vai trò còn thiếu trong 3 vai trò sau, rồi bấm **Lưu**:
