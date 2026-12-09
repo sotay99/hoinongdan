@@ -2030,7 +2030,11 @@ body.tnp-lock{overflow:hidden;}
   .hd-panel .ai-bubble{ font-size:14px; }
   .hd-panel .ai-bubble-wrap{ max-width:88%; }
   .hd-panel .ai-bubble-wrap.assistant{ max-width:100%; }
-  .hd-panel[data-nac="nho"] .hd-msgs, .hd-panel[data-nac="nho"] .hd-goi-y, .hd-panel[data-nac="nho"] .hd-nhap{ display:none; }
+  .hd-panel[data-nac="nho"] .hd-msgs, .hd-panel[data-nac="nho"] .hd-goi-y, .hd-panel[data-nac="nho"] .hd-nhap, .hd-panel[data-nac="nho"] .hd-the{ display:none; }
+  /* Hai thẻ "💬 Hướng dẫn | 📊 Phân tích dữ liệu" (08c/08d) */
+  .hd-the{ display:flex; gap:4px; padding:6px 10px; border-bottom:1px solid var(--line); background:var(--white); }
+  .hd-the-nut{ flex:1; border:1px solid var(--line); background:var(--paper); color:var(--ink); border-radius:10px; padding:7px 8px; font-size:13px; font-weight:700; cursor:pointer; }
+  .hd-the-nut.on{ background:var(--rice-dark); border-color:var(--rice-dark); color:#fff; }
   .hd-goi-y{ display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 8px; }
   .hd-goi-y-nut{ border:1px solid var(--line); background:var(--paper); border-radius:16px; padding:6px 11px; font-size:12.5px; cursor:pointer; color:var(--rice-dark); text-align:left; }
   .hd-goi-y-nut:hover{ border-color:var(--gold); }

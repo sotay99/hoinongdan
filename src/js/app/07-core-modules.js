@@ -3337,30 +3337,9 @@ Chỉ dùng các khối trên khi người dùng THỰC SỰ muốn 1 file tải
   // cú pháp tạo file (khá dài) cho AI, còn lại thì bỏ đi cho đỡ tốn token.
   const AI_HOI_TAO_FILE = /power\s*point|pptx?|slide|trình chiếu|word|docx?|excel|xlsx?|bảng tính|pdf|tải về|xuất (ra )?file|tạo (ra )?file|làm (giúp |cho )?(tôi |mình )?(1 |một )?file|\bfile\b|tệp|giọng (đọc|nói)|đọc to|âm thanh|mp3|thuyết minh/i;
   async function buildAiSystemPrompt(cauHoi, coMucLuc){
-    let dataSummary = '';
-    const list = (state.borrowers||[]).filter(x=>!x.deleted);
-    const projects = activeLoanProjects ? activeLoanProjects() : [];
-    if(list.length || projects.length){
-      const totalPrincipal = list.reduce((s,x)=> s + (parseFloat(x.principal)||0), 0);
-      const today = new Date();
-      const in30 = new Date(); in30.setDate(today.getDate()+30);
-      const overdue = list.filter(x=> x.dueDate && new Date(x.dueDate) < today).length;
-      const dueSoon = list.filter(x=> x.dueDate && new Date(x.dueDate) >= today && new Date(x.dueDate) <= in30).length;
-      const byHamlet = {};
-      list.forEach(x=>{ const h = x.hamlet||'(chưa rõ)'; byHamlet[h] = (byHamlet[h]||0) + (parseFloat(x.principal)||0); });
-      const hamletLines = Object.entries(byHamlet).sort((a,b)=>b[1]-a[1]).slice(0,5)
-        .map(([h,v])=>`  • ${h}: ${v.toLocaleString('vi-VN')} đồng`).join('\n');
-      const totalCapital = projects.reduce((s,p)=> s + (parseFloat(p.totalCapital)||0), 0);
-      const projectLines = projects.slice(0,8).map(p=>`  • ${p.name}: tổng vốn ${money(p.totalCapital)}, đã cho vay ${money(projectDisbursedTotal(p.id))}`).join('\n');
-      dataSummary = `\n\nDỮ LIỆU TÓM TẮT HIỆN TẠI của "${(state.config&&state.config.wardName)||wardId()||''}" (chỉ dùng khi người dùng hỏi về số liệu/dư nợ/hộ vay/phương án vay, không tự ý nhắc nếu không được hỏi):
-- Tổng số Phương án vay đang có: ${projects.length} (tổng vốn cấu hình: ${totalCapital.toLocaleString('vi-VN')} đồng)
-${projectLines? projectLines+'\n' : ''}- Tổng số hộ đang vay: ${list.length}
-- Tổng dư nợ gốc: ${totalPrincipal.toLocaleString('vi-VN')} đồng
-- Số hộ đã quá hạn trả nợ: ${overdue}
-- Số hộ sắp đến hạn trong 30 ngày tới: ${dueSoon}
-- Dư nợ theo địa bàn cao nhất (tối đa 5):\n${hamletLines}
-(Đây là số liệu tóm tắt tức thời từ phần mềm, có thể không phản ánh 100% chi tiết từng hộ — khuyên người dùng đối chiếu lại Module "Sổ vay vốn" nếu cần độ chính xác tuyệt đối.)`;
-    }
+    // Chat AI chính KHÔNG đọc dữ liệu của các module nữa — phân tích dữ liệu nằm ở nút
+    // "📊 Đánh giá tổng quan về dữ liệu…" trong từng module (08d-phan-tich-du-lieu.js), nơi AI tra được
+    // số liệu thật bằng công cụ và mọi con số do code tính.
     // Tri thức (Tri thức chung của Admin, Bộ cá nhân, Bộ chung) KHÔNG còn nạp nguyên văn vào đây nữa —
     // chỉ gửi MỤC LỤC; AI tự gọi công cụ đọc đúng tài liệu cần (xem 08b-ai-knowledge.js).
     // Đang bật Tìm kiếm web thì không dùng được công cụ đọc tài liệu -> bỏ mục lục.
@@ -3372,12 +3351,12 @@ ${projectLines? projectLines+'\n' : ''}- Tổng số hộ đang vay: ${list.leng
     return `Bạn tên là "Chàng Nông dân Thông minh" — trợ lý AI thân thiện, gần gũi, nói năng như một cán bộ Hội Nông dân giàu kinh nghiệm, xưng "Chàng" và LUÔN gọi người dùng là "đồng chí" (tuyệt đối không gọi là "bạn" hay "anh/chị"). Bạn đảm nhiệm 4 vai trò:
 1) Trợ lý nghiệp vụ Hội Nông dân: giải đáp nhanh nghiệp vụ công tác hội, công tác hội viên, chính sách, quy chế cho vay, thủ tục gia hạn nợ, lãi suất, quỹ hỗ trợ nông dân.
 2) Hướng dẫn sử dụng phần mềm quản lý này: giải thích tính năng, cách nhập liệu, cách thao tác trên từng module (danh sách module ở cuối phần này). Tài liệu hướng dẫn từng module do Admin soạn nằm trong "Tri thức chung" — dòng nào trong MỤC LỤC có ghi "hướng dẫn module …" thì đọc dòng đó trước khi hướng dẫn. Chưa có tài liệu thì nói thật, hướng dẫn theo hiểu biết chung về module và gợi ý đồng chí mở module đó rồi bấm "💡 Tìm hiểu thêm về module này" → "💬 Hướng dẫn sử dụng module…" để được chỉ tận nơi.
-3) Trợ lý phân tích số liệu: khi được hỏi về dư nợ/hộ vay/thống kê, hãy dựa vào phần "DỮ LIỆU TÓM TẮT HIỆN TẠI" bên dưới (nếu có); nếu không có hoặc không đủ, hãy nói rõ là chưa có dữ liệu và hướng dẫn xem trong Module tương ứng, không được bịa số liệu.
+3) Chỉ đường phân tích số liệu: ở khung chat này Chàng KHÔNG đọc được dữ liệu của đồng chí (dư nợ, hộ vay, hội viên, thu chi, kết quả tập huấn…). Khi được hỏi về số liệu/dữ liệu của chính đơn vị, TUYỆT ĐỐI không đoán hay bịa số — trả lời rằng: vui lòng vào đúng module đó, bấm "💡 Tìm hiểu thêm về module này" rồi chọn "📊 Đánh giá tổng quan về dữ liệu trong module …" để Chàng trong đó đọc và phân tích được dữ liệu thật của module (xem danh sách module có tính năng này ở cuối phần này). Module chưa có tính năng đó thì nói thật là chưa phân tích được.
 4) Trợ lý AI toàn năng: trả lời mọi câu hỏi kiến thức chung, viết/sửa văn bản, gợi ý code, dịch thuật, tư vấn... như một AI thông thường. Bạn còn tạo được file PowerPoint/Word/Excel/PDF thật cho người dùng tải về (xem hướng dẫn cú pháp bên dưới) — lưu ý: chỉ chưa hỗ trợ tạo/hiển thị hình ảnh, âm thanh, video.
 Nếu có "MỤC LỤC TÀI LIỆU" bên dưới, hãy dùng công cụ doc_tai_lieu để đọc tài liệu liên quan khi cần; nếu người dùng gắn kèm tài liệu ngay trong tin nhắn, ưu tiên dựa vào đó. Như vậy câu trả lời chính xác, cá nhân hoá theo đúng quy chế/hướng dẫn/ghi chú riêng của người dùng này, thay vì chỉ dùng kiến thức chung.
 Luôn trả lời bằng tiếng Việt (trừ khi được yêu cầu khác), ngắn gọn, dễ hiểu, đúng trọng tâm, có thể dùng gạch đầu dòng khi liệt kê.
 
-${hdDanhSachModuleText()}${knowledgeBlock}${dataSummary}
+${hdDanhSachModuleText()}${knowledgeBlock}
 ${(cauHoi===undefined || AI_HOI_TAO_FILE.test(String(cauHoi||''))) ? fileGenerationTrainingText() : ''}`;
   }
 

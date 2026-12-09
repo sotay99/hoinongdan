@@ -2011,7 +2011,7 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
     ghi_chu_tieu_hoa:'Ghi chú (sắp xếp)', khao_sat_soan:'Khảo sát — soạn', khao_sat_tom_tat:'Khảo sát — tóm tắt',
     lich_cong_tac:'Lịch công tác', them_nhanh_hoi_vien:'Thêm nhanh hội viên', them_nhanh_vay:'Thêm nhanh sổ vay',
     thu_chi_noi_bo:'Thu chi nội bộ', tap_huan_soan_bai:'Tập huấn — soạn bài', tap_huan_ra_de:'Tập huấn — ra đề',
-    tap_huan_gop_y:'Tập huấn — góp ý', huong_dan_module:'Hướng dẫn sử dụng module', tap_huan_ocr:'Tập huấn — đọc ảnh', tap_huan_tro_giang:'Tập huấn — trợ giảng (cán bộ xem thử)',
+    tap_huan_gop_y:'Tập huấn — góp ý', huong_dan_module:'Hướng dẫn sử dụng module', phan_tich_du_lieu:'Phân tích dữ liệu module', tap_huan_ocr:'Tập huấn — đọc ảnh', tap_huan_tro_giang:'Tập huấn — trợ giảng (cán bộ xem thử)',
   };
   const AI_O_HAN_MUC = [
     { k:'soLuot', ten:'Số lượt hỏi AI / người / ngày', buoc:1 },

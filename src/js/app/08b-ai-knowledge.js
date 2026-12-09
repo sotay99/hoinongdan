@@ -242,6 +242,9 @@ ${dong.join('\n')}${conLai > 0 ? `\n(… còn ${conLai} tài liệu khác không
   //   opts.coCongCu   : true để cho AI tự đọc tài liệu (lời dặn hệ thống đã có mục lục)
   //   opts.themVaoCuoi: chữ gắn thêm vào tin nhắn cuối (nội dung tài liệu gắn thẻ)
   //   opts.onDangDoc  : (tên) => void — báo "Chàng đang đọc …" lên giao diện
+  //   opts.congCuRieng: [{ khai: khai báo công cụ, chay: async (args)=> kết quả, nhan: (args)=> chữ báo "đang đọc" }]
+  //                     — công cụ riêng của từng tính năng (VD tra số liệu module ở 08d-phan-tich-du-lieu.js)
+  //   opts.soVong     : số lượt gọi AI tối đa cho 1 câu trả lời (mặc định AI_VONG_CONG_CU)
   // Trả về { text, nguon, usage, daDoc:[tên tài liệu AI tự đọc] }.
   async function aiGoiCoTriThuc(messages, opts, onDelta){
     opts = opts || {};
@@ -251,23 +254,37 @@ ${dong.join('\n')}${conLai > 0 ? `\n(… còn ${conLai} tài liệu khác không
       ds[ds.length - 1] = Object.assign({}, cuoi, { text: (cuoi.text || '') + opts.themVaoCuoi });
     }
     const daDoc = [];
-    for(let vong = 0; vong < AI_VONG_CONG_CU; vong++){
-      const dungCongCu = !!opts.coCongCu && !opts.webSearch;
-      const kq = await callAI(ds, Object.assign({}, opts, { congCu: dungCongCu ? [AI_CONG_CU_DOC] : null }), onDelta);
+    const rieng = (opts.webSearch ? [] : (opts.congCuRieng || []));
+    const soVong = Math.max(1, opts.soVong || AI_VONG_CONG_CU);
+    for(let vong = 0; vong < soVong; vong++){
+      const dsCongCu = (opts.coCongCu && !opts.webSearch ? [AI_CONG_CU_DOC] : []).concat(rieng.map(c=> c.khai));
+      const dungCongCu = dsCongCu.length > 0;
+      const kq = await callAI(ds, Object.assign({}, opts, { congCu: dungCongCu ? dsCongCu : null }), onDelta);
       const goi = (kq.parts || []).filter(p=> p && p.functionCall);
       if(!dungCongCu || !goi.length) return Object.assign({}, kq, { daDoc });
-      if(vong === AI_VONG_CONG_CU - 1){
+      if(vong === soVong - 1){
         if(kq.text) return Object.assign({}, kq, { daDoc });
-        throw aiLoi('AI_KHONG_TRA_LOI', 'Chàng đọc tài liệu nhiều lượt mà chưa ra câu trả lời. Đồng chí hỏi cụ thể hơn, hoặc gắn thẻ đúng tài liệu cần đọc nhé.');
+        throw aiLoi('AI_KHONG_TRA_LOI', rieng.length
+          ? 'Chàng tra cứu nhiều lượt mà chưa ra câu trả lời. Đồng chí hỏi cụ thể hơn một chút nhé.'
+          : 'Chàng đọc tài liệu nhiều lượt mà chưa ra câu trả lời. Đồng chí hỏi cụ thể hơn, hoặc gắn thẻ đúng tài liệu cần đọc nhé.');
       }
       const phanHoi = [];
       for(const p of goi){
         const fc = p.functionCall;
+        const congCu = rieng.find(c=> c.khai.name === fc.name);
         let response;
         if(fc.name === AI_CONG_CU_DOC.name){
           const r = await aiThucThiDocTaiLieu(fc.args || {}, opts.onDangDoc);
           r.daDoc.forEach(t=>{ if(!daDoc.includes(t)) daDoc.push(t); });
           response = r.response;
+        } else if(congCu){
+          try{
+            if(opts.onDangDoc && congCu.nhan) opts.onDangDoc(congCu.nhan(fc.args || {}));
+            response = await congCu.chay(fc.args || {});
+          }catch(e){
+            console.warn('[AI] Công cụ lỗi:', fc.name, e);
+            response = { loi: 'Công cụ gặp lỗi: ' + String((e && e.message) || e).slice(0, 200) };
+          }
         } else {
           response = { loi:'Không có công cụ này.' };
         }
@@ -361,6 +378,7 @@ ${dong.join('\n')}${conLai > 0 ? `\n(… còn ${conLai} tài liệu khác không
       tinhNang: o.tinhNang, system: o.system, signal: o.signal, webSearch: !!o.webSearch,
       attachments: (o.attachments || []).concat(the.attachments),
       themVaoCuoi: the.vanBan, coCongCu: !o.webSearch, gioiHanLichSu: AI_LICH_SU_CHAT, onDangDoc: o.onDangDoc,
+      congCuRieng: o.congCuRieng, soVong: o.soVong,
     }, o.onDelta);
     const daDoc = the.daDoc.slice();
     (kq.daDoc || []).forEach(t=>{ if(!daDoc.includes(t)) daDoc.push(t); });
