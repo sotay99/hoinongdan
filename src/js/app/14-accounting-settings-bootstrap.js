@@ -1017,11 +1017,13 @@
     const addMenuHtml = state._propagandaAddMenuOpen ? `<div class="ai-add-menu">
         <div class="ai-add-opt" data-pg-add="image">🖼️ Tải ảnh lên</div>
         <div class="ai-add-opt" data-pg-add="file">📄 Tải tài liệu lên</div>
+        <div class="ai-add-opt" data-pg-add="tag">🏷️ Gắn tài liệu (Tri thức / Trung tâm dữ liệu)</div>
         <div class="ai-add-opt${state._pgMic2Listening?' ai-add-opt-disabled':''}" data-pg-add="mic">🎤 ${state._pgMicListening? '✅ Đang nghe — bấm để dừng' : 'Vừa nói vừa ra chữ'}</div>
         <div class="ai-add-opt${state._pgMicListening?' ai-add-opt-disabled':''}" data-pg-add="mic2">🎙️ ${state._pgMic2Listening? '✅ Đang nghe — bấm để dừng' : 'Nói xong mới ra chữ'}</div>
       </div>` : '';
-    const attachRowHtml = state.propagandaPendingAttachments.length ? `<div class="ai-attach-row">
+    const attachRowHtml = (state.propagandaPendingAttachments.length || (state.propagandaTheChon||[]).length) ? `<div class="ai-attach-row">
         ${state.propagandaPendingAttachments.map((a,i)=>`<span class="ai-attach-chip">📎 ${escapeHtml(a.name)} <button data-pg-attach-remove="${i}">✕</button></span>`).join('')}
+        ${aiTheChoHtml(state.propagandaTheChon, 'data-pg-tag-remove')}
       </div>` : '';
     return `
       <div class="ai-sidebar ${state._pgSidebarCollapsed?'collapsed':''}" id="pg-sidebar">
@@ -1071,7 +1073,7 @@
     const attachHtml = m.attachments && m.attachments.length? `<div class="ai-bubble-attach">${m.attachments.map(a=>`<span class="ai-attach-chip">📎 ${escapeHtml(a.name)}</span>`).join('')}</div>` : '';
     const bodyHtml = m.role==='assistant' ? renderMarkdownLite(m.text) : escapeHtml(m.text);
     return `<div class="ai-bubble-wrap ${m.role}">
-      <div class="ai-bubble ${m.role}">${bodyHtml}${attachHtml}</div>
+      <div class="ai-bubble ${m.role}">${bodyHtml}${attachHtml}${aiTheTinNhanHtml(m)}</div>
       <div class="ai-bubble-actions">
         ${m.role==='user'? `<button class="ai-bubble-act" data-pg-edit="${idx}" title="Sửa">✏️</button>` : ''}
         <button class="ai-bubble-act" data-pg-copy="${idx}" title="Sao chép">📋</button>
@@ -1259,10 +1261,16 @@
         e.stopPropagation();
         if(elx.dataset.pgAdd==='mic'){ state._propagandaAddMenuOpen = false; document.querySelector('#pg-add-btn .ai-add-menu')?.remove(); togglePgMic(); return; }
         if(elx.dataset.pgAdd==='mic2'){ state._propagandaAddMenuOpen = false; document.querySelector('#pg-add-btn .ai-add-menu')?.remove(); togglePgMic2(); return; }
+        if(elx.dataset.pgAdd==='tag'){
+          state._propagandaAddMenuOpen = false; document.querySelector('#pg-add-btn .ai-add-menu')?.remove();
+          aiMoChonTheTaiLieu(state.propagandaTheChon, (ds)=>{ state.propagandaTheChon = ds; aiVeLaiGiuChu('pg-input', renderPropagandaOverlay); });
+          return;
+        }
         triggerPropagandaFileInput(elx.dataset.pgAdd);
       });
     });
     el.querySelectorAll('[data-pg-attach-remove]').forEach(btn=> btn.onclick = ()=> removePropagandaAttachment(parseInt(btn.dataset.pgAttachRemove,10)));
+    el.querySelectorAll('[data-pg-tag-remove]').forEach(btn=> btn.onclick = (e)=>{ e.stopPropagation(); (state.propagandaTheChon||[]).splice(parseInt(btn.dataset.pgTagRemove,10),1); aiVeLaiGiuChu('pg-input', renderPropagandaOverlay); });
 
     const sendBtn = document.getElementById('pg-send-btn');
     const stopBtn = document.getElementById('pg-stop-btn');
@@ -1358,7 +1366,7 @@
     knowledgeListenerRef = rtdb.ref('system_knowledge/tree');
     knowledgeListenerRef.on('value', snap=>{
       state.knowledgeTree = (snap && snap.exists()) ? snap.val() : {};
-      state._systemKnowledgeCache = null; // dữ liệu vừa đổi -> làm mới bộ nhớ đệm ở lượt chat AI kế tiếp
+      aiKhoLamMoi(); // dữ liệu vừa đổi -> làm mới mục lục tài liệu của AI ở lượt chat sau
       if(state.activeTab==='knowledgeBase'){
         const mount = document.getElementById('content');
         if(mount) renderAdminKnowledgeTab(mount);
@@ -1495,46 +1503,6 @@
       const mountAfter = document.getElementById('content');
       if(mountAfter && state.activeTab==='knowledgeBase') renderAdminKnowledgeTab(mountAfter);
     }
-  }
-
-  // ---------------------------------------------------------------------
-  // Hàm bổ trợ NGẦM dùng CHUNG cho mọi model AI (mọi tầng dự phòng): quét toàn bộ file văn bản/
-  // Word/Excel/mô tả ảnh đang có trong kho tri thức system_knowledge/ và gộp thành 1 chuỗi lớn
-  // ("Bối cảnh tri thức") để nạp kèm System Instruction khi AI trả lời.
-  // ---------------------------------------------------------------------
-  async function getSystemKnowledge(){
-    try{
-      const snap = await rtdb.ref('system_knowledge/tree').get();
-      if(!snap || !snap.exists()) return '';
-      const nodes = snap.val();
-      function pathOf(n){
-        const parts = [n.name]; let p = n.parentId; let guard = 0;
-        while(p && nodes[p] && guard++ < 20){ parts.unshift(nodes[p].name); p = nodes[p].parentId; }
-        return parts.join(' / ');
-      }
-      const files = Object.values(nodes).filter(n=> n && n.type==='file' && !n.deleted && (n.content||'').trim());
-      if(!files.length) return '';
-      const MAX_CHARS = 60000; // giới hạn an toàn để không làm prompt quá dài/tốn phí
-      let combined = '';
-      for(const f of files){
-        const block = `\n\n===== [${pathOf(f)}] =====\n${f.content.trim()}`;
-        if((combined.length + block.length) > MAX_CHARS) break;
-        combined += block;
-      }
-      return combined.trim();
-    }catch(e){ console.error('Không tải được kho tri thức hệ thống (system_knowledge):', e); return ''; }
-  }
-  // Bản có bộ nhớ đệm (2 phút, hoặc làm mới ngay khi Admin vừa chỉnh sửa qua realtime listener ở
-  // trên) — tránh phải quét lại toàn bộ Firebase mỗi lần người dùng gửi 1 tin nhắn chat AI.
-  async function getSystemKnowledgeCached(){
-    const now = Date.now();
-    if(state._systemKnowledgeCache!=null && (now - state._systemKnowledgeCacheAt) < 120000){
-      return state._systemKnowledgeCache;
-    }
-    const text = await getSystemKnowledge();
-    state._systemKnowledgeCache = text;
-    state._systemKnowledgeCacheAt = now;
-    return text;
   }
 
   function knChildrenOf(parentId){
@@ -1733,52 +1701,6 @@
   // xoá. Phân quyền giờ do chính Trung tâm dữ liệu đảm nhiệm, chi tiết hơn
   // (Viewer / Commenter / Editor theo từng tài nguyên).
   // =====================================================================
-
-  // ---- Nguồn 2 cho "bộ não" AI: ghi chú cá nhân của CHÍNH người đang chat, đọc từ Trung tâm dữ liệu ----
-  // Gộp các node văn bản của 1 cây ghi chú thành 1 chuỗi tri thức — dùng chung cho cả nguồn
-  // Firebase (tài khoản Google) lẫn localStorage (Khách qua mã chưa đăng nhập).
-  function combineNotesNodesToText(nodes, labelPrefix){
-    function pathOf(n){
-      const parts=[n.name]; let p=n.parentId; let guard=0;
-      while(p && nodes[p] && guard++<20){ parts.unshift(nodes[p].name); p=nodes[p].parentId; }
-      return parts.join(' / ');
-    }
-    const files = Object.values(nodes||{}).filter(n=> n && n.type==='file' && !n.deleted && (n.content||'').trim());
-    if(!files.length) return '';
-    const MAX_CHARS = 40000;
-    let combined = '';
-    for(const f of files){
-      const block = `\n\n----- [${labelPrefix}: ${pathOf(f)}] -----\n${f.content.trim()}`;
-      if((combined.length + block.length) > MAX_CHARS) break;
-      combined += block;
-    }
-    return combined.trim();
-  }
-  async function getUserQuickNoteKnowledge(){
-    // Ghi chú giờ nằm trong Trung tâm dữ liệu (Bộ cá nhân), không còn cây riêng nữa —
-    // nên nguồn tri thức này đọc thẳng từ đó. Chưa đăng nhập Google thì Bộ cá nhân của
-    // Trung tâm dữ liệu chính là kho localStorage của trình duyệt, vẫn phải bốc đúng nguồn ấy.
-    const key = accountStorageKey();
-    if(!key){
-      try{
-        const local = lget(DRIVE_LOCAL_STORAGE_KEY, {});
-        return combineNotesNodesToText(local && typeof local==='object' ? local : {}, 'Ghi chú cá nhân (lưu tạm trên máy)');
-      }catch(e){ console.error('Không đọc được ghi chú cá nhân (local):', e); return ''; }
-    }
-    try{
-      const snap = await rtdb.ref(`users/${key}/drive_resources`).get();
-      if(!snap || !snap.exists()) return '';
-      return combineNotesNodesToText(snap.val(), 'Ghi chú cá nhân');
-    }catch(e){ console.error('Không tải được ghi chú cá nhân:', e); return ''; }
-  }
-  async function getUserQuickNoteKnowledgeCached(){
-    const now = Date.now();
-    if(state._quickNoteCache!=null && (now - state._quickNoteCacheAt) < 120000) return state._quickNoteCache;
-    const text = await getUserQuickNoteKnowledge();
-    state._quickNoteCache = text;
-    state._quickNoteCacheAt = now;
-    return text;
-  }
 
   // ---------------------------------------------------------------------
   // Pipeline "AI TIÊU HOÁ TRI THỨC" cho Ghi chú nhanh: gõ chữ / nói / tải ảnh-PDF / tải cả thư mục
@@ -2031,6 +1953,97 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
     }
   }
 
+  // ---- "Hạn mức và mức dùng AI" (trong khung 🤖 AI ở Cài đặt Admin) ----
+  // Số liệu do máy chủ aiGemini đọc từ bộ đếm Firestore (trình duyệt không đọc thẳng được). Chỉ tải khi
+  // Admin bấm "Xem", không tự gọi mỗi lần vẽ lại trang. Admin tối cao sửa được hạn mức ngay tại đây.
+  const AI_TEN_TINH_NANG = {
+    chat:'Trò chuyện AI', tuyen_truyen:'Tuyên truyền', dat_ten_chat:'Đặt tên cuộc trò chuyện', ghi_am_ra_chu:'Ghi âm ra chữ',
+    ghi_chu_tieu_hoa:'Ghi chú (sắp xếp)', khao_sat_soan:'Khảo sát — soạn', khao_sat_tom_tat:'Khảo sát — tóm tắt',
+    lich_cong_tac:'Lịch công tác', them_nhanh_hoi_vien:'Thêm nhanh hội viên', them_nhanh_vay:'Thêm nhanh sổ vay',
+    thu_chi_noi_bo:'Thu chi nội bộ', tap_huan_soan_bai:'Tập huấn — soạn bài', tap_huan_ra_de:'Tập huấn — ra đề',
+    tap_huan_gop_y:'Tập huấn — góp ý', tap_huan_ocr:'Tập huấn — đọc ảnh', tap_huan_tro_giang:'Tập huấn — trợ giảng (cán bộ xem thử)',
+  };
+  const AI_O_HAN_MUC = [
+    { k:'soLuot', ten:'Số lượt hỏi AI / người / ngày', buoc:1 },
+    { k:'tokenGuiLen', ten:'Token gửi lên / người / ngày', buoc:10000 },
+    { k:'tokenTraVe', ten:'Token trả về / người / ngày', buoc:1000 },
+    { k:'nganSachUsdMoiNgay', ten:'Ngân sách chung / ngày (USD, ước tính)', buoc:0.1 },
+    { k:'troGiangUsdMoiNgay', ten:'Ngân sách trợ giảng học viên / ngày (USD)', buoc:0.05 },
+  ];
+  function aiSo(n){ return Number(n||0).toLocaleString('vi-VN'); }
+  function aiUsd(n){ return '$' + Number(n||0).toFixed(Number(n||0) < 1 ? 4 : 2); }
+  function aiMucDungHtml(){
+    const st = state.aiMucDung || {};
+    if(st.dangTai) return '<div class="sub">Đang tải số liệu…</div>';
+    const nut = `<button class="btn btn-ghost btn-sm" id="adm-ai-usage-load">${st.duLieu ? '🔄 Tải lại' : '📊 Xem mức dùng hôm nay'}</button>`;
+    if(st.loi) return `<div class="sub" style="color:var(--danger,#b42318);">${escapeHtml(st.loi)}</div><div style="margin-top:6px;">${nut}</div>`;
+    const d = st.duLieu;
+    if(!d) return `<p class="sub" style="margin:0 0 8px;">Xem tổng chi phí ước tính, số lượt và từng người đã dùng AI hôm nay; Admin tối cao chỉnh được hạn mức.</p>${nut}`;
+    const hm = d.hanMuc || {}, t = d.tong || {}, tg = d.troGiang || {};
+    const pct = (a,b)=> b>0 ? Math.min(100, Math.round(a/b*100)) : 0;
+    const thanh = (a,b)=> `<div style="height:6px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:3px;"><span style="display:block;height:100%;width:${pct(a,b)}%;background:${pct(a,b)>=90?'#d92d20':'var(--primary,#2e7d32)'};"></span></div>`;
+    const sieu = d.vaiTro === 'sieu';
+    const maxUsd = Math.max(0.0001, ...(d.lichSu||[]).map(x=> x.usd + x.troGiangUsd));
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><span class="sub">Ngày ${escapeHtml(d.ngay)} (giờ Việt Nam)</span>${nut}</div>
+      <div class="kv-row"><span>Chi phí chung hôm nay</span><b>${aiUsd(t.usd)} / ${aiUsd(hm.nganSachUsdMoiNgay)}</b></div>${thanh(t.usd, hm.nganSachUsdMoiNgay)}
+      <div class="kv-row"><span>Số lượt · token gửi lên · trả về</span><span>${aiSo(t.soLuot)} · ${aiSo(t.tokenGuiLen)} · ${aiSo(t.tokenTraVe)}</span></div>
+      <div class="kv-row"><span>Trợ giảng học viên hôm nay</span><b>${aiUsd(tg.usd)} / ${aiUsd(hm.troGiangUsdMoiNgay)} · ${aiSo(tg.soLuot)} lượt</b></div>${thanh(tg.usd, hm.troGiangUsdMoiNgay)}
+      <p class="sub" style="margin:6px 0 0;font-size:12px;">Chi phí là số ƯỚC TÍNH theo giá cao hơn giá thật (để cầu dao ngắt sớm) — số chính xác xem ở trang thanh toán Google Cloud.</p>
+
+      <details style="margin-top:10px;"><summary style="cursor:pointer;font-weight:600;">👥 Từng người hôm nay (${(d.nguoi||[]).length})</summary>
+        ${(d.nguoi||[]).length ? (d.nguoi||[]).map(n=> `
+          <div style="border-top:1px solid var(--line);padding:6px 0;">
+            <div class="kv-row" style="border:none;padding:0;"><span>${escapeHtml(n.email)}</span><b>${aiUsd(n.usd)}</b></div>
+            <div class="sub" style="font-size:12px;">${aiSo(n.soLuot)}/${aiSo(hm.soLuot)} lượt · gửi ${aiSo(n.tokenGuiLen)} · trả ${aiSo(n.tokenTraVe)} token${Object.keys(n.theoTinhNang||{}).length ? ' · ' + Object.entries(n.theoTinhNang).filter(([,v])=> v>0).map(([k,v])=> `${escapeHtml(AI_TEN_TINH_NANG[k]||k)}: ${v}`).join(', ') : ''}</div>
+          </div>`).join('') : '<div class="sub" style="padding:6px 0;">Hôm nay chưa ai dùng AI.</div>'}
+      </details>
+
+      ${(tg.khoa||[]).length ? `<details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:600;">🎓 Trợ giảng theo bài tập huấn hôm nay</summary>
+        ${tg.khoa.map(k=> `<div class="kv-row"><span>${escapeHtml(k.tenKhoa || k.maKhoa)}</span><span>${aiSo(k.soLuot)} lượt · ${aiUsd(k.usd)}</span></div>`).join('')}
+      </details>` : ''}
+
+      <details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:600;">📅 14 ngày gần đây</summary>
+        ${(d.lichSu||[]).map(x=> `<div style="display:grid;grid-template-columns:86px 1fr auto;gap:8px;align-items:center;padding:3px 0;font-size:12.5px;">
+          <span>${escapeHtml(x.ngay.slice(5).split('-').reverse().join('/'))}</span>
+          <div style="height:8px;background:var(--line);border-radius:4px;overflow:hidden;"><span style="display:block;height:100%;width:${Math.round((x.usd + x.troGiangUsd)/maxUsd*100)}%;background:var(--primary,#2e7d32);"></span></div>
+          <span>${aiUsd(x.usd + x.troGiangUsd)} · ${aiSo(x.soLuot)} lượt</span></div>`).join('')}
+      </details>
+
+      <details style="margin-top:8px;" ${st.moSua ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;">⚙️ Hạn mức hiện tại${sieu ? ' (Admin tối cao sửa được)' : ''}</summary>
+        ${AI_O_HAN_MUC.map(o=> `<div class="kv-row"><span>${o.ten}</span>${sieu
+          ? `<input type="number" min="0" step="${o.buoc}" data-ai-hm="${o.k}" value="${hm[o.k]}" style="width:130px;text-align:right;">`
+          : `<b>${o.k.indexOf('Usd')>=0 ? aiUsd(hm[o.k]) : aiSo(hm[o.k])}</b>`}</div>`).join('')}
+        ${sieu ? `<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button class="btn btn-primary btn-sm" id="adm-ai-hm-save">💾 Lưu hạn mức</button><span class="sub" style="font-size:12px;">Có hiệu lực trong khoảng 1 phút. Mỗi số bị giới hạn trong khoảng an toàn, gõ nhầm số quá lớn máy chủ sẽ tự hạ xuống.</span></div>` : ''}
+      </details>`;
+  }
+  function aiMucDungVeLai(){ const box = document.getElementById('adm-ai-usage'); if(box){ box.innerHTML = aiMucDungHtml(); aiMucDungNoiDay(); } }
+  async function aiMucDungTai(){
+    state.aiMucDung = { ...(state.aiMucDung||{}), dangTai:true, loi:'' };
+    aiMucDungVeLai();
+    try{ state.aiMucDung = { duLieu: await aiQuanTri({ loai:'muc_dung' }) }; }
+    catch(e){ state.aiMucDung = { ...(state.aiMucDung||{}), loi: aiLoiHienThi(e, 'Không tải được số liệu AI.') }; }
+    state.aiMucDung.dangTai = false;
+    aiMucDungVeLai();
+  }
+  function aiMucDungNoiDay(){
+    const nut = document.getElementById('adm-ai-usage-load');
+    if(nut) nut.onclick = aiMucDungTai;
+    const luu = document.getElementById('adm-ai-hm-save');
+    if(luu) luu.onclick = async ()=>{
+      const hanMuc = {};
+      document.querySelectorAll('#adm-ai-usage [data-ai-hm]').forEach(i=>{ const v = parseFloat(i.value); if(Number.isFinite(v)) hanMuc[i.dataset.aiHm] = v; });
+      luu.disabled = true; luu.textContent = 'Đang lưu…';
+      try{
+        const r = await aiQuanTri({ loai:'sua_han_muc', hanMuc });
+        if(state.aiMucDung && state.aiMucDung.duLieu) state.aiMucDung.duLieu.hanMuc = r.hanMuc;
+        state.aiMucDung.moSua = true;
+        showToast('Đã lưu hạn mức AI.');
+      }catch(e){ alert(aiLoiHienThi(e, 'Không lưu được hạn mức.')); }
+      aiMucDungVeLai();
+    };
+  }
+
   function renderAdminSettingsTab(el){
     if(!isAdmin()){ el.innerHTML = '<div class="empty-state">Đồng chí không có quyền truy cập mục này.</div>'; return; }
     // Màn "Cài đặt module Công tác Chi hội (Kho tài liệu mẫu)" — 20-branch-templates.js
@@ -2060,6 +2073,8 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
         <div class="panel-head"><h3>🤖 AI ("Chàng Nông dân Thông minh")</h3></div>
         <div class="panel-body">
           <p class="sub" style="margin:0;">Mọi tính năng AI trong ứng dụng dùng chung một khoá Gemini đặt an toàn trên máy chủ Google Cloud — không cần (và không còn chỗ) dán API Key ở đây. Chỉ người đã đăng nhập mới dùng được AI; mỗi người có hạn mức sử dụng riêng mỗi ngày.</p>
+          <h4 style="margin:14px 0 6px;">📊 Hạn mức và mức dùng AI</h4>
+          <div id="adm-ai-usage">${aiMucDungHtml()}</div>
         </div>
       </div>
 
@@ -2096,6 +2111,7 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
       </div>`;
 
     btWireAdminEntry(el);
+    aiMucDungNoiDay();
     // ---- Khu vực 1: Quản lý Admin (chỉ Admin tối cao mới có nút bấm) ----
     const admAddBtn = document.getElementById('adm-add-btn');
     if(admAddBtn) admAddBtn.onclick = async ()=>{

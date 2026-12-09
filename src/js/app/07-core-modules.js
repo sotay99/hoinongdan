@@ -2218,10 +2218,10 @@
          state.guestSessionId = null;
         state.config = null; state.borrowers=[]; state.loanProjects=[]; state.borrowerColumnPrefsShared=null; state.borrowerVisibleCols=null; state.borrowerColumnOrder=null; state.filterHamlets=null; state.filterProjectIds=null; state.filterFundSources=null; state.filterManagerIds=null; state.filterQuarters=null; state.filterQuartersAdvanced=false; state.filterYears=null; state.filterYearsAdvanced=false; state.mainTimeline=null; state.openFilterDropdown=null; state.surveys=[]; state.surveySpace='personal'; state.surveyView='list'; state.surveyDraft=null; state.surveyEditingId=null; state.expenses=[]; state.trash=[]; state.log=[]; state.members=[]; state.strengthSnapshots=[]; state.collaborators={};
         state.myWards=[]; state.myDeletedWards=[]; state.sysTrash=[];
-        state.admins={}; state.aiChats=[]; state.aiActiveChatId=null; state._aiChatOpen=false; state._adminViewingWard=false;
+        state.admins={}; state.aiChats=[]; state.aiActiveChatId=null; state.aiTheChon=[]; state.propagandaTheChon=[]; aiKhoLamMoi(); state._aiChatOpen=false; state._adminViewingWard=false;
         state.propagandaChats=[]; state.propagandaActiveChatId=null; state._propagandaChatsLoaded=false; state.propagandaPendingAttachments=[];
         state.knowledgeTree={}; state.knowledgeCurrentFolder=null; state.knowledgeTrashOpen=false;
-        state._quickNoteOpen=false; state._quickNoteCache=null;
+        state._quickNoteOpen=false;
         state.view = 'login';
         render();
         return;
@@ -2925,7 +2925,7 @@
   function toggleAiWebSearch(){
     state.aiWebSearchOn = !state.aiWebSearchOn;
     state._aiAddMenuOpen = false;
-    renderAiChatOverlay();
+    aiVeLaiGiuChu('ai-input', renderAiChatOverlay); // giữ nguyên chữ đang gõ dở
   }
   // Micro — nhận dạng giọng nói (Web Speech API), điền thẳng vào ô nhập, y hệt icon micro của Gemini.
   let aiRecognition = null;
@@ -3333,19 +3333,10 @@ Kính thưa bà con nhân dân! Hôm nay Hội Nông dân xã xin thông báo...
 Chỉ dùng các khối trên khi người dùng THỰC SỰ muốn 1 file tải về được hoặc muốn nghe giọng đọc AI. Nếu họ chỉ muốn xem/đọc ngay trong khung chat (không cần tải file) thì trả lời markdown bình thường, KHÔNG cần bọc trong các khối trên. Đồng chí cũng có thể dùng khối mã lập trình bình thường (\`\`\`js, \`\`\`python...) khi được yêu cầu viết code, và dùng bảng markdown (| cột | cột |) khi cần trình bày dạng bảng — cả hai đều tự có nút "Sao chép" riêng.`;
   }
 
-  // Trần độ dài tri thức nạp vào lời dặn của Chat AI (đếm theo ký tự) — tránh mỗi lượt chat gửi kèm
-  // cả kho tài liệu khổng lồ, vừa tốn token vừa vượt giới hạn máy chủ AI. Phần vượt trần bị cắt bỏ.
-  const AI_TRAN_TRI_THUC_CHUNG = 60000;
-  const AI_TRAN_GHI_CHU_CA_NHAN = 40000;
-  function aiCatTriThuc(text, tran){
-    text = String(text || '');
-    if(text.length <= tran) return text;
-    return text.slice(0, tran) + '\n\n(… phần tài liệu còn lại quá dài nên đã được lược bớt …)';
-  }
   // Câu hỏi có đang muốn tạo file tải về / giọng đọc không — chỉ khi đó mới gửi kèm phần hướng dẫn
   // cú pháp tạo file (khá dài) cho AI, còn lại thì bỏ đi cho đỡ tốn token.
   const AI_HOI_TAO_FILE = /power\s*point|pptx?|slide|trình chiếu|word|docx?|excel|xlsx?|bảng tính|pdf|tải về|xuất (ra )?file|tạo (ra )?file|làm (giúp |cho )?(tôi |mình )?(1 |một )?file|\bfile\b|tệp|giọng (đọc|nói)|đọc to|âm thanh|mp3|thuyết minh/i;
-  async function buildAiSystemPrompt(cauHoi){
+  async function buildAiSystemPrompt(cauHoi, coMucLuc){
     let dataSummary = '';
     const list = (state.borrowers||[]).filter(x=>!x.deleted);
     const projects = activeLoanProjects ? activeLoanProjects() : [];
@@ -3370,28 +3361,21 @@ ${projectLines? projectLines+'\n' : ''}- Tổng số hộ đang vay: ${list.leng
 - Dư nợ theo địa bàn cao nhất (tối đa 5):\n${hamletLines}
 (Đây là số liệu tóm tắt tức thời từ phần mềm, có thể không phản ánh 100% chi tiết từng hộ — khuyên người dùng đối chiếu lại Module "Sổ vay vốn" nếu cần độ chính xác tuyệt đối.)`;
     }
-    // Yêu cầu mới: nạp "Bối cảnh tri thức" — gộp Nguồn 1 (kho tri thức chung do Admin huấn luyện)
-    // và Nguồn 2 (ghi chú cá nhân trong Trung tâm dữ liệu của chính người dùng đang chat) — dùng CHUNG cho mọi model
-    // AI, ở mọi tầng dự phòng (Gemini Pro/Flash, ChatGPT, Claude...).
-    // KHÁCH THAM QUAN (chưa đăng nhập, chưa có mã định danh thật — state.previewMode) KHÔNG có
-    // kho ghi chú cá nhân nào cả -> bỏ qua hẳn bước quét Nguồn 2 cho gọn, chỉ còn Nguồn 1 + kiến thức
-    // nền sẵn có của mô hình AI (Nguồn 3).
+    // Tri thức (Tri thức chung của Admin, Bộ cá nhân, Bộ chung) KHÔNG còn nạp nguyên văn vào đây nữa —
+    // chỉ gửi MỤC LỤC; AI tự gọi công cụ đọc đúng tài liệu cần (xem 08b-ai-knowledge.js).
+    // Đang bật Tìm kiếm web thì không dùng được công cụ đọc tài liệu -> bỏ mục lục.
     let knowledgeBlock = '';
-    try{
-      const [systemKnowledge, personalNotes] = await Promise.all([
-        getSystemKnowledgeCached(),
-        state.previewMode ? Promise.resolve('') : getUserQuickNoteKnowledgeCached(),
-      ]);
-      if(systemKnowledge) knowledgeBlock += `\n\n===== TÀI LIỆU TRI THỨC NỀN DO ADMIN CUNG CẤP (ưu tiên tham khảo khi trả lời nghiệp vụ/hướng dẫn sử dụng) =====\n${aiCatTriThuc(systemKnowledge, AI_TRAN_TRI_THUC_CHUNG)}`;
-      if(personalNotes) knowledgeBlock += `\n\n===== SIÊU GHI CHÚ CÁ NHÂN CỦA NGƯỜI ĐANG CHAT (ưu tiên cao nhất — đây là ghi chú riêng của chính họ) =====\n${aiCatTriThuc(personalNotes, AI_TRAN_GHI_CHU_CA_NHAN)}`;
-    }catch(e){ console.error('Nạp Bối cảnh tri thức lỗi:', e); }
+    if(coMucLuc){
+      try{ knowledgeBlock = aiMucLucHeThong(await aiLayKho()); }
+      catch(e){ console.error('Nạp mục lục tài liệu lỗi:', e); }
+    }
     return `Bạn tên là "Chàng Nông dân Thông minh" — trợ lý AI thân thiện, gần gũi, nói năng như một cán bộ Hội Nông dân giàu kinh nghiệm, xưng "Chàng" và LUÔN gọi người dùng là "đồng chí" (tuyệt đối không gọi là "bạn" hay "anh/chị"). Bạn đảm nhiệm 4 vai trò:
 1) Trợ lý nghiệp vụ Hội Nông dân: giải đáp nhanh nghiệp vụ công tác hội, công tác hội viên, chính sách, quy chế cho vay, thủ tục gia hạn nợ, lãi suất, quỹ hỗ trợ nông dân.
 2) Hướng dẫn sử dụng phần mềm quản lý này: giải thích tính năng, cách nhập liệu, cách thao tác trên các Module (Tổng quan, Sổ vay vốn, Sổ Thu Chi Lãi Quỹ, Thùng rác, Thu-Chi nội bộ, Hồ sơ hội viên, Thực lực Hội, Biểu mẫu khảo sát, Cài đặt & Chia sẻ...).
 3) Trợ lý phân tích số liệu: khi được hỏi về dư nợ/hộ vay/thống kê, hãy dựa vào phần "DỮ LIỆU TÓM TẮT HIỆN TẠI" bên dưới (nếu có); nếu không có hoặc không đủ, hãy nói rõ là chưa có dữ liệu và hướng dẫn xem trong Module tương ứng, không được bịa số liệu.
 4) Trợ lý AI toàn năng: trả lời mọi câu hỏi kiến thức chung, viết/sửa văn bản, gợi ý code, dịch thuật, tư vấn... như một AI thông thường. Bạn còn tạo được file PowerPoint/Word/Excel/PDF thật cho người dùng tải về (xem hướng dẫn cú pháp bên dưới) — lưu ý: chỉ chưa hỗ trợ tạo/hiển thị hình ảnh, âm thanh, video.
-Nếu có mục "TÀI LIỆU TRI THỨC NỀN DO ADMIN CUNG CẤP" và/hoặc "SIÊU GHI CHÚ CÁ NHÂN" bên dưới, hãy ưu tiên dựa vào đó để trả lời chính xác, cá nhân hoá theo đúng quy chế/hướng dẫn/ghi chú riêng của người dùng này, thay vì chỉ dùng kiến thức chung.
-Luôn trả lời bằng tiếng Việt (trừ khi được yêu cầu khác), ngắn gọn, dễ hiểu, đúng trọng tâm, có thể dùng gạch đầu dòng khi liệt kê.${dataSummary}${knowledgeBlock}
+Nếu có "MỤC LỤC TÀI LIỆU" bên dưới, hãy dùng công cụ doc_tai_lieu để đọc tài liệu liên quan khi cần; nếu người dùng gắn kèm tài liệu ngay trong tin nhắn, ưu tiên dựa vào đó. Như vậy câu trả lời chính xác, cá nhân hoá theo đúng quy chế/hướng dẫn/ghi chú riêng của người dùng này, thay vì chỉ dùng kiến thức chung.
+Luôn trả lời bằng tiếng Việt (trừ khi được yêu cầu khác), ngắn gọn, dễ hiểu, đúng trọng tâm, có thể dùng gạch đầu dòng khi liệt kê.${knowledgeBlock}${dataSummary}
 ${(cauHoi===undefined || AI_HOI_TAO_FILE.test(String(cauHoi||''))) ? fileGenerationTrainingText() : ''}`;
   }
 

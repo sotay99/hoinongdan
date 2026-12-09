@@ -1709,13 +1709,18 @@ ${tnMaterialsBlock(c)}`;
       L.msgs.push(ai);
       let lastPaint = 0;
       try{
-        const r = await tnCallAI(apiMsgs, { tinhNang:'tap_huan_tro_giang', signal: abort.signal, systemPromptOverride: tnTutorSystem(course, L) }, partial=>{
+        const onDelta = partial=>{
           ai.text = partial;
           const now = Date.now(); if(now - lastPaint < 60) return; lastPaint = now;
           const bubs = container.querySelectorAll('.tnp-msg.ai .tnp-bub');
           const b = bubs[bubs.length-1];
           if(b && partial){ b.classList.remove('tnp-typing'); b.innerHTML = renderMarkdownLite(tnStripTags(partial, true)) || '…'; scrollMsgs(); }
-        });
+        };
+        // Bài thật trên trang học viên → máy chủ trợ giảng riêng (không cần đăng nhập, máy chủ tự dựng lời dặn).
+        // Cán bộ xem trước / bài mẫu (chỉ có trong mã, máy chủ không đọc được) → đường AI thường, cần đăng nhập.
+        const r = (preview || course.sample || !cid)
+          ? await tnCallAI(apiMsgs, { tinhNang:'tap_huan_tro_giang', signal: abort.signal, systemPromptOverride: tnTutorSystem(course, L) }, onDelta)
+          : await aiTroGiang(cid, L.id, { goi: L.call||'', ten: L.name||'', nhom: L.group||'', tienDo: L.lessons||{}, trinhDo: L.level||'', onLai: (L.review||[]).slice(0,8) }, apiMsgs, abort.signal, onDelta);
         ai.text = r.text;
         applyTags(tnParseTags(r.text));
         L.turns = (L.turns||0) + 1;
@@ -1724,8 +1729,8 @@ ${tnMaterialsBlock(c)}`;
         else {
           console.error('[Tập huấn] AI lỗi:', e);
           L.msgs.pop();
-          // Trang học viên không đăng nhập: trợ giảng AI tạm khoá cho tới khi có cơ chế riêng an toàn cho học viên.
-          const loiText = (e && e.ma==='CAN_DANG_NHAP') ? 'Trợ giảng AI đang được nâng cấp nên tạm thời chưa trò chuyện được. Mình vẫn đọc tài liệu và làm bài kiểm tra bình thường nhé.'
+          // Bài mẫu chỉ chạy trợ giảng khi người xem đã đăng nhập phần mềm (máy chủ trợ giảng chỉ đọc được bài thật).
+          const loiText = (e && e.ma==='CAN_DANG_NHAP') ? (preview ? AI_CAN_DANG_NHAP : 'Bài mẫu này chỉ có trợ giảng AI khi đồng chí đã đăng nhập phần mềm. Mình vẫn đọc tài liệu và làm bài kiểm tra bình thường nhé.')
             : (e && e.aiThanThien) ? e.message
             : 'Xin lỗi, trợ giảng đang bận hoặc mạng chập chờn. Mình bấm gửi lại sau ít giây nhé.';
           L.msgs.push({ role:'assistant', text: loiText, at:new Date().toISOString(), error:true });

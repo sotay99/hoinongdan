@@ -7,11 +7,11 @@
   // thường); Nguồn 5 là kiến thức nền sẵn có của mô hình ngôn ngữ lớn.
   // =====================================================================
   async function buildPropagandaSystemPrompt(){
+    // Chỉ gửi MỤC LỤC tài liệu, AI tự đọc tài liệu liên quan bằng công cụ (xem 08b-ai-knowledge.js).
     let knowledgeBlock = '';
-    try{
-      const knowledge = await getSystemKnowledgeCached();
-      if(knowledge) knowledgeBlock = `\n\n===== TÀI LIỆU TRI THỨC DO ADMIN CUNG CẤP (ưu tiên đặc biệt các phần liên quan tới "tuyên truyền", chính sách, pháp luật, quy định, phong trào nếu có) =====\n${aiCatTriThuc(knowledge, AI_TRAN_TRI_THUC_CHUNG)}`;
-    }catch(e){ console.error('Nạp Bối cảnh tri thức (Tuyên truyền) lỗi:', e); }
+    try{ knowledgeBlock = aiMucLucHeThong(await aiLayKho()); }
+    catch(e){ console.error('Nạp mục lục tài liệu (Tuyên truyền) lỗi:', e); }
+    if(knowledgeBlock) knowledgeBlock += '\n(Với bài tuyên truyền, ưu tiên đọc các tài liệu về chính sách, pháp luật, quy định, phong trào liên quan tới chủ đề.)';
     return `Bạn tên là "Chàng Nông dân Thông minh". LUÔN gọi người dùng là "đồng chí", tuyệt đối không gọi là "bạn" hay "anh/chị". Trong không gian làm việc NÀY — Module "Tạo bài Tuyên truyền" — bạn đóng vai một BIÊN TẬP VIÊN TUYÊN TRUYỀN chuyên nghiệp, đồng hành cùng cán bộ Hội Nông dân cấp xã/phường để tạo ra các sản phẩm truyền thông, tuyên truyền chính sách, pháp luật, quy định, chủ trương, phong trào thi đua... tới hội viên nông dân và mọi tầng lớp nhân dân.
 
 CÁC LOẠI SẢN PHẨM BẠN CÓ THỂ GIÚP TẠO RA — chia làm 2 NHÓM với cách làm việc KHÁC NHAU:
@@ -140,20 +140,33 @@ ${fileGenerationTrainingText()}`;
     const assistantMsg = { role:'assistant', text:'', time:new Date().toISOString(), streaming:true };
     chat.messages.push(assistantMsg);
     renderPropagandaOverlay();
-    const sysPrompt = await buildPropagandaSystemPrompt();
+    let dangDoc = '';
     try{
-      const result = await callAI(chat.messages.slice(0,-1), { tinhNang:'tuyen_truyen', attachments: attachmentsForApi||[], webSearch: state.propagandaWebSearchOn, system: sysPrompt, gioiHanLichSu: AI_LICH_SU_CHAT, signal: state.propagandaAbortController.signal }, (partial)=>{
-        assistantMsg.text = partial;
-        const bubbleEl = document.getElementById('pg-streaming-bubble');
-        if(bubbleEl){
-          if(partial){ bubbleEl.classList.remove('thinking'); bubbleEl.textContent = partial; }
-          else { bubbleEl.classList.add('thinking'); bubbleEl.innerHTML = waveTextHtml('Chàng đang biên tập…'); }
-          const msgBox = document.getElementById('pg-messages'); if(msgBox) msgBox.scrollTop = msgBox.scrollHeight;
-        }
+      const sysPrompt = await buildPropagandaSystemPrompt();
+      const lichSu = chat.messages.slice(0,-1).filter(m=> !m.loiAi);
+      const result = await aiChayLuotTriThuc(lichSu, {
+        tinhNang:'tuyen_truyen', system: sysPrompt, attachments: attachmentsForApi||[], webSearch: state.propagandaWebSearchOn,
+        signal: state.propagandaAbortController.signal,
+        onDangDoc: (ten)=>{
+          dangDoc = ten;
+          const bubbleEl = document.getElementById('pg-streaming-bubble');
+          if(bubbleEl && !assistantMsg.text){ bubbleEl.classList.add('thinking'); bubbleEl.innerHTML = waveTextHtml(`Chàng đang đọc: ${ten}…`); }
+        },
+        onDelta: (partial)=>{
+          assistantMsg.text = partial;
+          const bubbleEl = document.getElementById('pg-streaming-bubble');
+          if(bubbleEl){
+            if(partial){ bubbleEl.classList.remove('thinking'); bubbleEl.textContent = partial; }
+            else { bubbleEl.classList.add('thinking'); bubbleEl.innerHTML = waveTextHtml(dangDoc ? `Chàng đã đọc xong ${dangDoc}, đang biên tập…` : 'Chàng đang biên tập…'); }
+            const msgBox = document.getElementById('pg-messages'); if(msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+          }
+        },
       });
       assistantMsg.text = result.text;
+      if(result.daDoc && result.daDoc.length) assistantMsg.daDoc = result.daDoc;
     }catch(e){
       assistantMsg.text = (e && e.name==='AbortError') ? 'Đồng chí đã dừng câu trả lời này.' : aiLoiHienThi(e, 'Xin lỗi, đã có lỗi xảy ra khi trả lời. Đồng chí thử lại nhé.');
+      assistantMsg.loiAi = !(e && e.name==='AbortError');
     }
     delete assistantMsg.streaming;
     chat.updatedAt = new Date().toISOString();
@@ -164,7 +177,8 @@ ${fileGenerationTrainingText()}`;
   }
   async function sendPropagandaMessage(text, forceVideoFlag){
     const hasText = !!(text && text.trim());
-    if(!hasText && !state.propagandaPendingAttachments.length) return;
+    const theChon = state.propagandaTheChon || [];
+    if(!hasText && !state.propagandaPendingAttachments.length && !theChon.length) return;
     if(state.propagandaSending) return;
     let chat = state.propagandaChats.find(c=>c.id===state.propagandaActiveChatId);
     if(!chat){
@@ -178,9 +192,12 @@ ${fileGenerationTrainingText()}`;
     if(forceVideoFlag || /video/i.test(text||'')) chat.hasVideoRole = true;
     const attachmentsForApi = state.propagandaPendingAttachments.slice();
     const attachmentsForHistory = attachmentsForApi.map(a=>({ name:a.name, mimeType:a.mimeType }));
-    chat.messages.push({ role:'user', text:(text||'').trim(), time:new Date().toISOString(), attachments: attachmentsForHistory });
+    const tinNhan = { role:'user', text:(text||'').trim(), time:new Date().toISOString(), attachments: attachmentsForHistory };
+    if(theChon.length){ tinNhan.theMa = theChon.map(t=> t.ma); tinNhan.theTen = theChon.map(t=> t.ten); }
+    chat.messages.push(tinNhan);
     chat.updatedAt = new Date().toISOString();
     state.propagandaPendingAttachments = [];
+    state.propagandaTheChon = [];
     await runPropagandaAssistantTurn(chat, attachmentsForApi);
   }
   function deletePropagandaMessageAt(idx){
@@ -238,13 +255,15 @@ ${fileGenerationTrainingText()}`;
   // duyệt KHÔNG bao giờ thấy khoá. Máy chủ tự chọn model, kiểm tra đăng nhập và hạn mức mỗi ngày.
   // Gọi THẲNG địa chỉ Cloud Run (không qua rewrite của Hosting vì Hosting cắt kết nối sau 60 giây).
   //
-  // callAI(messages, opts, onDelta) -> { text, nguon, usage }
+  // callAI(messages, opts, onDelta) -> { text, parts, nguon, usage }  (parts: các lần AI gọi công cụ)
   //   messages: [{ role:'user'|'assistant', text }]
   //   opts.tinhNang   : tên tính năng để thống kê (chữ thường, số, gạch dưới) — vd 'chat', 'tuyen_truyen'
   //   opts.system     : lời dặn hệ thống; bỏ trống thì dùng lời dặn ngắn (KHÔNG nạp tri thức)
   //   opts.attachments: [{ name, mimeType, base64 }] gắn vào tin nhắn CUỐI CÙNG
   //   opts.webSearch  : bật Tìm kiếm web (Google Search)
   //   opts.json       : bắt AI trả về đúng JSON (không kèm chữ thừa)
+  //   opts.congCu     : khai báo công cụ (function declarations) — xem aiGoiCoTriThuc
+  //   messages có thể chứa lượt { role, parts } thô (gọi công cụ / kết quả công cụ).
   //   opts.suyNghi    : 'tat' (mặc định) | 'thap' — cho AI nghĩ kỹ hơn một chút với việc khó
   //   opts.maxOutputTokens, opts.signal (AbortController), opts.gioiHanLichSu (số tin nhắn gần nhất)
   // Lỗi: NÉM Error có e.ma (mã lỗi) và e.message là câu thông báo thân thiện, hiện thẳng cho người
@@ -285,6 +304,8 @@ ${fileGenerationTrainingText()}`;
   // Đổi danh sách tin nhắn của app sang dạng "contents" mà máy chủ nhận.
   function aiDungContents(messages, attachments){
     const contents = messages.map((m, i)=>{
+      // Lượt có sẵn "parts" thô (gọi công cụ / kết quả công cụ) thì chuyển nguyên trạng.
+      if(m && Array.isArray(m.parts)) return { role: (m.role==='assistant' || m.role==='model') ? 'model' : 'user', parts: m.parts };
       const parts = [];
       let text = (m && m.text) || '';
       const laCuoi = i === messages.length - 1;
@@ -307,56 +328,17 @@ ${fileGenerationTrainingText()}`;
     const user = (typeof auth!=='undefined' && auth) ? auth.currentUser : null;
     return !!(user && !user.isAnonymous && !state.previewMode);
   }
-  async function callAI(messages, opts, onDelta){
-    opts = opts || {};
-    if(!aiCoTheDung()) throw aiLoi('CAN_DANG_NHAP', AI_CAN_DANG_NHAP);
-    const user = auth.currentUser;
-    let token;
-    try{ token = await user.getIdToken(); }
-    catch(e){ throw aiLoi('CAN_DANG_NHAP', 'Phiên đăng nhập đã hết hạn. Đồng chí đăng nhập lại rồi thử lại nhé.'); }
-
-    let list = (messages || []).filter(m=> m && (m.text || m===messages[messages.length-1]));
-    if(opts.gioiHanLichSu && list.length > opts.gioiHanLichSu){
-      list = list.slice(-opts.gioiHanLichSu);
-      while(list.length > 1 && list[0].role !== 'user') list = list.slice(1);
-    }
-    const body = {
-      action: String(opts.tinhNang || 'khac').toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40) || 'khac',
-      system: opts.system || opts.systemPromptOverride || aiHeThongNgan(),
-      contents: aiDungContents(list, opts.attachments),
-      webSearch: !!opts.webSearch,
-      json: !!opts.json,
-      suyNghi: opts.suyNghi === 'thap' ? 'thap' : 'tat',
-      maxOutputTokens: opts.maxOutputTokens || 16384,
-      stream: true,
-    };
-
-    let res;
-    try{
-      res = await fetch(AI_MAY_CHU_URL, {
-        method:'POST',
-        headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token },
-        body: JSON.stringify(body),
-        signal: opts.signal,
-      });
-    }catch(e){
-      if(e && e.name==='AbortError') throw e;
-      throw aiLoi('LOI_KET_NOI', 'Không kết nối được máy chủ AI. Đồng chí kiểm tra mạng rồi thử lại nhé.');
-    }
-    if(!res.ok){
-      let data = null;
-      try{ data = await res.json(); }catch(e){}
-      if(res.status === 401) throw aiLoi('CAN_DANG_NHAP', (data && data.loi) || AI_CAN_DANG_NHAP);
-      throw aiLoi((data && data.ma) || ('HTTP_' + res.status), (data && data.loi) || `Máy chủ AI báo lỗi (${res.status}). Đồng chí thử lại sau ít phút nhé.`);
-    }
-
-    let full = '', xong = null;
+  // Đọc luồng NDJSON máy chủ AI trả về (dùng chung cho aiGemini và aiTroGiang):
+  //   {"loai":"chu","t"} · {"loai":"goi_cong_cu","parts"} · {"loai":"xong",...} · {"loai":"loi","ma","loi"}
+  async function aiDocLuongNdjson(res, onDelta){
+    let full = '', xong = null, parts = [];
     const xuLyDong = (dong)=>{
       const t = dong.trim();
       if(!t) return;
       let obj;
       try{ obj = JSON.parse(t); }catch(e){ return; }
       if(obj.loai === 'chu' && obj.t){ full += obj.t; if(onDelta) onDelta(full); }
+      else if(obj.loai === 'goi_cong_cu' && Array.isArray(obj.parts)) parts = parts.concat(obj.parts);
       else if(obj.loai === 'xong') xong = obj;
       else if(obj.loai === 'loi') throw aiLoi(obj.ma || 'LOI_MAY_CHU', obj.loi || 'Máy chủ AI gặp lỗi. Đồng chí thử lại nhé.');
     };
@@ -382,7 +364,120 @@ ${fileGenerationTrainingText()}`;
       throw aiLoi('LOI_KET_NOI', 'Kết nối với máy chủ AI bị ngắt giữa chừng. Đồng chí thử lại nhé.');
     }
     if(!xong) throw aiLoi('LOI_KET_NOI', 'Kết nối với máy chủ AI bị ngắt giữa chừng. Đồng chí thử lại nhé.');
-    return { text: full.trim(), nguon: xong.nguon || [], usage: xong.usage || null };
+    return { text: full.trim(), parts, xong };
+  }
+  async function callAI(messages, opts, onDelta){
+    opts = opts || {};
+    if(!aiCoTheDung()) throw aiLoi('CAN_DANG_NHAP', AI_CAN_DANG_NHAP);
+    const user = auth.currentUser;
+    let token;
+    try{ token = await user.getIdToken(); }
+    catch(e){ throw aiLoi('CAN_DANG_NHAP', 'Phiên đăng nhập đã hết hạn. Đồng chí đăng nhập lại rồi thử lại nhé.'); }
+
+    let list = (messages || []).filter(m=> m && (m.text || Array.isArray(m.parts) || m===messages[messages.length-1]));
+    if(opts.gioiHanLichSu && list.length > opts.gioiHanLichSu){
+      list = list.slice(-opts.gioiHanLichSu);
+      // Lượt đầu phải là câu hỏi của người dùng (không phải kết quả công cụ).
+      while(list.length > 1 && (list[0].role !== 'user' || Array.isArray(list[0].parts))) list = list.slice(1);
+    }
+    const body = {
+      action: String(opts.tinhNang || 'khac').toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40) || 'khac',
+      system: opts.system || opts.systemPromptOverride || aiHeThongNgan(),
+      contents: aiDungContents(list, opts.attachments),
+      webSearch: !!opts.webSearch,
+      json: !!opts.json,
+      congCu: (opts.congCu && opts.congCu.length) ? opts.congCu : undefined,
+      suyNghi: opts.suyNghi === 'thap' ? 'thap' : 'tat',
+      maxOutputTokens: opts.maxOutputTokens || 16384,
+      stream: true,
+    };
+
+    let res;
+    try{
+      res = await fetch(AI_MAY_CHU_URL, {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token },
+        body: JSON.stringify(body),
+        signal: opts.signal,
+      });
+    }catch(e){
+      if(e && e.name==='AbortError') throw e;
+      throw aiLoi('LOI_KET_NOI', 'Không kết nối được máy chủ AI. Đồng chí kiểm tra mạng rồi thử lại nhé.');
+    }
+    if(!res.ok){
+      let data = null;
+      try{ data = await res.json(); }catch(e){}
+      if(res.status === 401) throw aiLoi('CAN_DANG_NHAP', (data && data.loi) || AI_CAN_DANG_NHAP);
+      throw aiLoi((data && data.ma) || ('HTTP_' + res.status), (data && data.loi) || `Máy chủ AI báo lỗi (${res.status}). Đồng chí thử lại sau ít phút nhé.`);
+    }
+
+    const kq = await aiDocLuongNdjson(res, onDelta);
+    return { text: kq.text, parts: kq.parts, nguon: kq.xong.nguon || [], usage: kq.xong.usage || null };
+  }
+  // Admin xem mức dùng AI / Admin tối cao sửa hạn mức — gọi qua chính máy chủ aiGemini (máy chủ tự
+  // kiểm tra quyền Admin theo email đã đăng nhập, trình duyệt không tự cấp quyền được).
+  async function aiQuanTri(than){
+    if(!aiCoTheDung()) throw aiLoi('CAN_DANG_NHAP', AI_CAN_DANG_NHAP);
+    let token;
+    try{ token = await auth.currentUser.getIdToken(); }
+    catch(e){ throw aiLoi('CAN_DANG_NHAP', 'Phiên đăng nhập đã hết hạn. Đồng chí đăng nhập lại rồi thử lại nhé.'); }
+    let res, data = null;
+    try{
+      res = await fetch(AI_MAY_CHU_URL, { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token }, body: JSON.stringify(than) });
+      data = await res.json();
+    }catch(e){ throw aiLoi('LOI_KET_NOI', 'Không kết nối được máy chủ AI. Đồng chí kiểm tra mạng rồi thử lại nhé.'); }
+    if(!res.ok) throw aiLoi((data && data.ma) || ('HTTP_' + res.status), (data && data.loi) || `Máy chủ AI báo lỗi (${res.status}).`);
+    return data;
+  }
+  // ---- Trợ giảng AI cho HỌC VIÊN tập huấn (không đăng nhập) — ngoại lệ hẹp, đi riêng qua aiTroGiang.
+  // Trình duyệt KHÔNG gửi lời dặn hệ thống: máy chủ tự đọc bài tập huấn và tự dựng. Chỉ gửi mã bài,
+  // mã học viên, vài thông tin xưng hô/tiến độ và các lượt trò chuyện bằng chữ.
+  const AI_TRO_GIANG_URL = 'https://asia-southeast1-congtachoinongdan.cloudfunctions.net/aiTroGiang';
+  // App Check (chống gọi máy chủ trợ giảng từ ngoài trang học): điền khoá trang (site key) reCAPTCHA
+  // Enterprise vào đây sau khi bật App Check — xem docs/ai-gemini-huong-dan.md. Để trống = chưa dùng.
+  const AI_APP_CHECK_SITE_KEY = '';
+  let aiAppCheckDaBat = false;
+  async function aiLayTokenAppCheck(){
+    if(!AI_APP_CHECK_SITE_KEY || typeof firebase==='undefined') return '';
+    try{
+      // Thư viện App Check chỉ tải khi cần (trang học viên), không thêm thẻ script vào index.html.
+      if(typeof firebase.appCheck!=='function'){
+        await new Promise((ok, loi)=>{
+          const sc = document.createElement('script');
+          sc.src = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check-compat.js';
+          sc.onload = ok; sc.onerror = loi;
+          document.head.appendChild(sc);
+        });
+      }
+      if(!aiAppCheckDaBat){
+        firebase.appCheck().activate(new firebase.appCheck.ReCaptchaEnterpriseProvider(AI_APP_CHECK_SITE_KEY), true);
+        aiAppCheckDaBat = true;
+      }
+      const r = await firebase.appCheck().getToken(false);
+      return (r && r.token) || '';
+    }catch(e){ console.warn('[Trợ giảng] Không lấy được mã App Check:', e); return ''; }
+  }
+  async function aiTroGiang(maKhoa, maHocVien, hocVien, luot, signal, onDelta){
+    const headers = { 'Content-Type':'application/json' };
+    const appCheck = await aiLayTokenAppCheck();
+    if(appCheck) headers['X-Firebase-AppCheck'] = appCheck;
+    let res;
+    try{
+      res = await fetch(AI_TRO_GIANG_URL, {
+        method:'POST', headers, signal,
+        body: JSON.stringify({ maKhoa, maHocVien, hocVien, luot: (luot||[]).map(m=> ({ role: m.role==='assistant' ? 'assistant' : 'user', text: String(m.text||'') })) }),
+      });
+    }catch(e){
+      if(e && e.name==='AbortError') throw e;
+      throw aiLoi('LOI_KET_NOI', 'Không kết nối được trợ giảng. Mình kiểm tra mạng rồi gửi lại nhé.');
+    }
+    if(!res.ok){
+      let data = null;
+      try{ data = await res.json(); }catch(e){}
+      throw aiLoi((data && data.ma) || ('HTTP_' + res.status), (data && data.loi) || 'Trợ giảng đang bận. Mình gửi lại sau ít giây nhé.');
+    }
+    const kq = await aiDocLuongNdjson(res, onDelta);
+    return { text: kq.text };
   }
   // Thực hiện 1 lượt gọi AI trả lời cho đúng trạng thái `chat.messages` HIỆN TẠI (không tự thêm
   // tin nhắn người dùng nào) — dùng chung cho: gửi tin nhắn mới, gửi lại sau khi sửa, và "Tải lại"
@@ -397,23 +492,34 @@ ${fileGenerationTrainingText()}`;
       const lichSu = chat.messages.slice(0,-1).filter(m=> !m.loiAi); // bỏ các câu báo lỗi cũ, AI không cần đọc
       // Hai câu hỏi gần nhất — để biết người dùng có đang muốn tạo file không (vd "làm file đó đi").
       const cauHoiCuoi = lichSu.filter(m=> m.role==='user').slice(-2).map(m=> m.text||'').join('\n');
-      const sysPrompt = await buildAiSystemPrompt(cauHoiCuoi);
-      const result = await callAI(lichSu, { tinhNang:'chat', attachments: attachmentsForApi||[], webSearch: state.aiWebSearchOn, system: sysPrompt, gioiHanLichSu: AI_LICH_SU_CHAT, signal: state.aiAbortController.signal }, (partial)=>{
-        assistantMsg.text = partial;
-        const bubbleEl = document.getElementById('ai-streaming-bubble');
-        if(bubbleEl){
-          if(partial){
-            bubbleEl.classList.remove('thinking');
-            bubbleEl.textContent = partial;
-          } else {
-            bubbleEl.classList.add('thinking');
-            bubbleEl.innerHTML = waveTextHtml('Chàng đang suy nghĩ…');
+      const sysPrompt = await buildAiSystemPrompt(cauHoiCuoi, !state.aiWebSearchOn);
+      let dangDoc = '';
+      const result = await aiChayLuotTriThuc(lichSu, {
+        tinhNang:'chat', system: sysPrompt, attachments: attachmentsForApi||[], webSearch: state.aiWebSearchOn,
+        signal: state.aiAbortController.signal,
+        onDangDoc: (ten)=>{
+          dangDoc = ten;
+          const bubbleEl = document.getElementById('ai-streaming-bubble');
+          if(bubbleEl && !assistantMsg.text){ bubbleEl.classList.add('thinking'); bubbleEl.innerHTML = waveTextHtml(`Chàng đang đọc: ${ten}…`); }
+        },
+        onDelta: (partial)=>{
+          assistantMsg.text = partial;
+          const bubbleEl = document.getElementById('ai-streaming-bubble');
+          if(bubbleEl){
+            if(partial){
+              bubbleEl.classList.remove('thinking');
+              bubbleEl.textContent = partial;
+            } else {
+              bubbleEl.classList.add('thinking');
+              bubbleEl.innerHTML = waveTextHtml(dangDoc ? `Chàng đã đọc xong ${dangDoc}, đang suy nghĩ…` : 'Chàng đang suy nghĩ…');
+            }
+            const msgBox = document.getElementById('ai-messages');
+            if(msgBox) msgBox.scrollTop = msgBox.scrollHeight;
           }
-          const msgBox = document.getElementById('ai-messages');
-          if(msgBox) msgBox.scrollTop = msgBox.scrollHeight;
-        }
+        },
       });
       assistantMsg.text = result.text;
+      if(result.daDoc && result.daDoc.length) assistantMsg.daDoc = result.daDoc;
     }catch(e){
       assistantMsg.text = (e && e.name==='AbortError') ? 'Đồng chí đã dừng câu trả lời này.' : aiLoiHienThi(e, 'Xin lỗi, đã có lỗi xảy ra khi trả lời. Đồng chí thử lại nhé.');
       assistantMsg.loiAi = !(e && e.name==='AbortError');
@@ -432,7 +538,8 @@ ${fileGenerationTrainingText()}`;
   }
   async function sendAiMessage(text){
     const hasText = !!(text && text.trim());
-    if(!hasText && !state.aiPendingAttachments.length) return;
+    const theChon = state.aiTheChon || [];
+    if(!hasText && !state.aiPendingAttachments.length && !theChon.length) return;
     if(state.aiSending) return;
     let chat = state.aiChats.find(c=>c.id===state.aiActiveChatId);
     if(!chat){ chat = { id:'c_'+uid(), title:'Đoạn chat mới', messages:[], updatedAt:new Date().toISOString() }; state.aiChats.unshift(chat); state.aiActiveChatId = chat.id; }
@@ -440,10 +547,13 @@ ${fileGenerationTrainingText()}`;
     // Chỉ lưu TÊN + LOẠI tệp vào lịch sử (không lưu base64) để tránh phình dung lượng Firebase —
     // nội dung thật chỉ dùng ngay cho lượt gọi AI này.
     const attachmentsForHistory = attachmentsForApi.map(a=>({ name:a.name, mimeType:a.mimeType }));
-    chat.messages.push({ role:'user', text: (text||'').trim(), time:new Date().toISOString(), attachments: attachmentsForHistory });
-    if(chat.messages.length===1) chat.title = (text||'').trim().slice(0,40) || (attachmentsForHistory[0] && attachmentsForHistory[0].name) || 'Đoạn chat mới';
+    const tinNhan = { role:'user', text: (text||'').trim(), time:new Date().toISOString(), attachments: attachmentsForHistory };
+    if(theChon.length){ tinNhan.theMa = theChon.map(t=> t.ma); tinNhan.theTen = theChon.map(t=> t.ten); }
+    chat.messages.push(tinNhan);
+    if(chat.messages.length===1) chat.title = (text||'').trim().slice(0,40) || (attachmentsForHistory[0] && attachmentsForHistory[0].name) || (theChon[0] && theChon[0].ten) || 'Đoạn chat mới';
     chat.updatedAt = new Date().toISOString();
     state.aiPendingAttachments = [];
+    state.aiTheChon = [];
     await runAssistantTurn(chat, attachmentsForApi);
   }
 
@@ -744,7 +854,7 @@ ${fileGenerationTrainingText()}`;
                 const bodyHtml = m.role==='assistant' ? renderMarkdownLite(m.text) : escapeHtml(m.text);
                 const isLastUserMsg = m.role==='user' && idx===lastUserIdx;
                 return `<div class="ai-bubble-wrap ${m.role}">
-                  <div class="ai-bubble ${m.role}">${bodyHtml}${attachHtml}</div>
+                  <div class="ai-bubble ${m.role}">${bodyHtml}${attachHtml}${aiTheTinNhanHtml(m)}</div>
                   <div class="ai-bubble-actions">
                     ${m.role==='user'? `<button class="ai-bubble-act" data-bubble-edit="${idx}" title="Sửa">✏️</button>` : ''}
                     ${isLastUserMsg? `<button class="ai-bubble-act" data-bubble-reload="${idx}" title="Tải lại — yêu cầu AI trả lời lại">🔄</button>` : ''}
@@ -757,11 +867,12 @@ ${fileGenerationTrainingText()}`;
         </div>
 
         ${state.aiWebSearchOn? `<div class="ai-model-bar">
-          <span class="ai-model-select" style="background:rgba(199,154,43,.18);">🌐 Đang bật Tìm kiếm web</span>
+          <span class="ai-model-select ai-websearch-chip">🌐 Đang bật Tìm kiếm web<button type="button" class="ai-chip-x preview-allow" id="ai-websearch-off" title="Tắt tìm kiếm web" aria-label="Tắt tìm kiếm web">✕</button></span>
         </div>` : ''}
 
-        ${state.aiPendingAttachments.length? `<div class="ai-attach-row">
+        ${(state.aiPendingAttachments.length || (state.aiTheChon||[]).length)? `<div class="ai-attach-row">
           ${state.aiPendingAttachments.map((a,i)=>`<span class="ai-attach-chip">📎 ${escapeHtml(a.name)} <button data-ai-attach-remove="${i}">✕</button></span>`).join('')}
+          ${aiTheChoHtml(state.aiTheChon, 'data-ai-tag-remove')}
         </div>` : ''}
 
         <div class="ai-inputbar">
@@ -769,6 +880,7 @@ ${fileGenerationTrainingText()}`;
             ${state._aiAddMenuOpen? `<div class="ai-add-menu">
               <div class="ai-add-opt" data-ai-add="image">🖼️ Tải ảnh lên</div>
               <div class="ai-add-opt" data-ai-add="doc">📄 Tải tài liệu lên</div>
+              <div class="ai-add-opt" data-ai-add="tag">🏷️ Gắn tài liệu (Tri thức / Trung tâm dữ liệu)</div>
               <div class="ai-add-opt${state._aiMic2Listening?' ai-add-opt-disabled':''}" data-ai-add="mic">🎤 ${state._aiMicListening? '✅ Đang nghe — bấm để dừng' : 'Vừa nói vừa ra chữ'}</div>
               <div class="ai-add-opt${state._aiMicListening?' ai-add-opt-disabled':''}" data-ai-add="mic2">🎙️ ${state._aiMic2Listening? '✅ Đang nghe — bấm để dừng' : 'Nói xong mới ra chữ'}</div>
               <div class="ai-add-opt" data-ai-add="websearch">🌐 ${state.aiWebSearchOn? '✅ Đang bật — bấm để tắt' : 'Tìm kiếm web'}</div>
@@ -878,6 +990,12 @@ ${fileGenerationTrainingText()}`;
         if(kind==='mic' && (state._aiMic2Listening || state._aiMic2Processing)) return;
         if(kind==='mic2' && state._aiMicListening) return;
         if(kind==='websearch') toggleAiWebSearch();
+        else if(kind==='tag'){
+          state._aiAddMenuOpen = false;
+          const menuEl = document.querySelector('#ai-add-btn .ai-add-menu');
+          if(menuEl) menuEl.remove();
+          aiMoChonTheTaiLieu(state.aiTheChon, (ds)=>{ state.aiTheChon = ds; aiVeLaiGiuChu('ai-input', renderAiChatOverlay); });
+        }
         else if(kind==='mic' || kind==='mic2'){
           // Đóng NGAY menu thả xuống bằng thao tác DOM trực tiếp — KHÔNG được gọi vẽ lại toàn bộ khung
           // chat ở đây (2 hàm mic bên dưới không cho phép việc đó, sẽ làm mất chữ đang gõ dở trong ô
@@ -889,6 +1007,11 @@ ${fileGenerationTrainingText()}`;
         }
         else triggerAiFileInput(kind);
       });
+    });
+    const webOffBtn = document.getElementById('ai-websearch-off');
+    if(webOffBtn) webOffBtn.onclick = (e)=>{ e.stopPropagation(); if(state.aiWebSearchOn) toggleAiWebSearch(); };
+    overlay.querySelectorAll('[data-ai-tag-remove]').forEach(btn=>{
+      btn.onclick = (e)=>{ e.stopPropagation(); (state.aiTheChon||[]).splice(parseInt(btn.dataset.aiTagRemove,10),1); aiVeLaiGiuChu('ai-input', renderAiChatOverlay); };
     });
     overlay.querySelectorAll('[data-ai-attach-remove]').forEach(btn=>{
       btn.onclick = (e)=>{ e.stopPropagation(); removeAiAttachment(parseInt(btn.dataset.aiAttachRemove,10)); };
