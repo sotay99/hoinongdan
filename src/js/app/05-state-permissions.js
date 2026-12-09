@@ -116,15 +116,12 @@
     accessMode:'signed_out', // 'signed_out' | 'google' | 'ward_guest' | 'tour'
     guestSessionId:null,     // phiên khách theo tab; không phải danh tính người dùng
     admins:{},            // {emailKey: {email, addedBy, addedAt}} — danh sách Admin (ngoài 2 Admin tối cao cố định)
-    aiProviders:[],       // [{id, label, model, apiKey}] — cấu hình AI do Admin thiết lập (system_config/ai_providers)
     systemWardsIndex:[],  // [{wardId, wardName, ownerEmail, deleted, secretId, updatedAt}] — mục lục toàn hệ thống (Admin)
     _adminViewingWard:false, // Admin đang "Xem cơ sở dữ liệu" (chỉ đọc) của 1 mã xã không phải của mình
     aiChats:[],            // [{id, title, messages:[{role,text,time,attachments}], updatedAt}] — lịch sử chat AI của tài khoản
     aiActiveChatId:null,
     aiSending:false,
     _aiChatOpen:false,
-    aiActiveProviderId:null,   // id cấu hình AI (model) đang được chọn để làm việc
-    _aiModelMenuOpen:false,    // dropdown chọn model đang mở hay không
     _aiAddMenuOpen:false,      // dropdown "THÊM THÀNH PHẦN" đang mở hay không
     aiPendingAttachments:[],   // [{name, mimeType, base64}] — tệp/ảnh đã chọn, chờ gửi kèm tin nhắn tiếp theo
     aiWebSearchOn:false,       // bật/tắt chế độ tìm kiếm web (Google Search grounding) cho các tin nhắn tiếp theo
@@ -133,7 +130,7 @@
     // ---- Module [Tạo bài Tuyên truyền] — bản sao kiến trúc Chat AI, vai biên tập viên tuyên truyền ----
     propagandaChats:[], propagandaActiveChatId:null, propagandaSending:false,
     propagandaPendingAttachments:[], propagandaWebSearchOn:false, _propagandaMicListening:false,
-    _propagandaModelMenuOpen:false, _propagandaAddMenuOpen:false, _propagandaSuggestMenuOpen:false, propagandaActiveProviderId:null,
+    _propagandaAddMenuOpen:false, _propagandaSuggestMenuOpen:false,
     _propagandaBubbleEditingIndex:null,
     _propagandaChatsLoaded:false, _pgOutsideClickBound:false,
     aiAbortController:null, propagandaAbortController:null,

@@ -1682,37 +1682,6 @@
     await loadAdmins();
   }
 
-  // ---------------------------------------------------------------------
-  // Cấu hình AI (Khu vực 2, Module [CÀI ĐẶT ADMIN]) — lưu tại system_config/ai_providers/{id},
-  // toàn ứng dụng kéo về chạy ngầm khi người dùng chat để không lộ API Key ở giao diện.
-  // ---------------------------------------------------------------------
-  async function loadAiProviders(){
-    try{
-      const snap = await rtdb.ref('system_config/ai_providers').get();
-      state.aiProviders = (snap && snap.exists()) ? Object.entries(snap.val()).map(([id,v])=>({id, ...v})) : [];
-    }catch(e){
-      // Lỗi hay gặp nhất ở đây là PERMISSION_DENIED do Realtime Database Rules đang yêu cầu
-      // auth != null cho path "system_config" — khách tham quan/chưa đăng nhập Google sẽ KHÔNG
-      // có phiên đăng nhập Firebase Auth nên bị chặn đọc, dù code phía client không hề kiểm tra
-      // điều kiện đăng nhập nào ở đây cả. Cần mở quyền đọc công khai cho đúng path này trong
-      // Realtime Database Rules (KHÔNG PHẢI Firestore Rules — 2 hệ thống luật khác nhau hoàn
-      // toàn, và app này dùng Realtime Database xuyên suốt), ví dụ:
-      //   "system_config": { ".read": true }
-      console.error('[AI] Không tải được Cấu hình AI (system_config/ai_providers) — rất có thể do Realtime Database Rules đang chặn đọc công khai:', e);
-      state.aiProviders = [];
-    }
-  }
-  async function saveAiProvider(id, data){
-    if(!isAdmin()) return;
-    await rtdb.ref(`system_config/ai_providers/${id}`).set(data);
-    await loadAiProviders();
-  }
-  async function deleteAiProvider(id){
-    if(!isAdmin()) return;
-    if(!confirm('Xoá cấu hình AI này?')) return;
-    await rtdb.ref(`system_config/ai_providers/${id}`).remove();
-    await loadAiProviders();
-  }
 
   async function loadWallet(){
     const wardsSnap = await myWardsRef().get().catch(()=>null);
@@ -2860,12 +2829,8 @@
   }
   async function openAiChat(){
     state._aiChatOpen = true;
-    await Promise.all([loadAiChats(), loadAiProviders()]);
+    await loadAiChats();
     if(!state.aiActiveChatId && state.aiChats.length) state.aiActiveChatId = state.aiChats[0].id;
-    if(!state.aiActiveProviderId || !state.aiProviders.some(p=>p.id===state.aiActiveProviderId)){
-      const cached = lget('hnd_ai_active_provider', null);
-      state.aiActiveProviderId = (cached && state.aiProviders.some(p=>p.id===cached)) ? cached : (state.aiProviders[0] ? state.aiProviders[0].id : null);
-    }
     renderAiChatOverlay();
     // Đảm bảo KHÔNG có con trỏ văn bản (và do đó KHÔNG có bàn phím ảo tự bật lên trên điện thoại) ngay
     // lúc vừa mở module — chỉ khi người dùng TỰ bấm vào khung chat thì mới có con trỏ để nhập liệu.
@@ -2875,19 +2840,9 @@
       if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
     });
   }
-  function getActiveAiProvider(){
-    if(!state.aiProviders || !state.aiProviders.length) return null;
-    return state.aiProviders.find(p=>p.id===state.aiActiveProviderId) || state.aiProviders[0];
-  }
-  function selectAiProvider(id){
-    state.aiActiveProviderId = id;
-    lset('hnd_ai_active_provider', id);
-    state._aiModelMenuOpen = false;
-    renderAiChatOverlay();
-  }
   function closeAiChat(){
     state._aiChatOpen = false;
-    state._aiModelMenuOpen = false; state._aiAddMenuOpen = false;
+    state._aiAddMenuOpen = false;
     state._aiBubbleEditingIndex = null;
     const overlay = document.getElementById('ai-chat-overlay');
     if(overlay) overlay.remove();
@@ -2926,21 +2881,10 @@
   // ---------------------------------------------------------------------
   function toggleAiAddMenu(){
     state._aiAddMenuOpen = !state._aiAddMenuOpen;
-    state._aiModelMenuOpen = false;
     // Ô nhập liệu <textarea id="ai-input"> KHÔNG hề gắn với biến trạng thái nào (chỉ là DOM thao tác
     // tay thuần tuý) — nên mỗi lần renderAiChatOverlay() vẽ lại TOÀN BỘ khung chat, ô này sẽ bị dựng
     // lại RỖNG, xoá sạch chữ đang gõ dở. Lưu lại giá trị TRƯỚC khi vẽ lại, rồi khôi phục lại NGAY SAU
     // đó, để người dùng không bị mất chữ chỉ vì mở menu "Thêm thành phần".
-    const inputEl = document.getElementById('ai-input');
-    const savedValue = inputEl ? inputEl.value : '';
-    renderAiChatOverlay();
-    const inputElAfter = document.getElementById('ai-input');
-    if(inputElAfter && savedValue) inputElAfter.value = savedValue;
-    if(inputElAfter) autoResizeTextarea(inputElAfter);
-  }
-  function toggleAiModelMenu(){
-    state._aiModelMenuOpen = !state._aiModelMenuOpen;
-    state._aiAddMenuOpen = false;
     const inputEl = document.getElementById('ai-input');
     const savedValue = inputEl ? inputEl.value : '';
     renderAiChatOverlay();
@@ -3209,12 +3153,8 @@
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
       alert('Trình duyệt này không hỗ trợ ghi âm. Vui lòng dùng Google Chrome trên máy tính hoặc Android.'); return;
     }
-    if(!state.aiProviders || !state.aiProviders.length) await loadAiProviders();
-    const geminiProvider = (state.aiProviders||[]).find(p=> aiVendorOf(p)==='gemini');
-    if(!geminiProvider){
-      alert('Tính năng "Nói xong mới ra chữ" cần có ít nhất 1 Cấu hình AI dùng model Gemini (chỉ Gemini mới hỗ trợ nghe hiểu file âm thanh trực tiếp) — vui lòng thêm 1 Cấu hình Gemini trong phần Cài đặt AI trước.');
-      return;
-    }
+    // AI chỉ dành cho người đã đăng nhập — báo ngay, khỏi ghi âm xong mới biết.
+    if(!aiCoTheDung()){ alert(AI_CAN_DANG_NHAP); return; }
     function updateMic2UiOnly(listening, processing){
       state['_'+prefix+'Mic2Processing'] = !!processing;
       const micLabelEl = document.querySelector(`[data-${prefix}-add="mic2"]`);
@@ -3328,20 +3268,10 @@
           reader.readAsDataURL(blob);
         });
         if(mic2Cancelled) return; // vừa bị huỷ trong lúc đang chuyển đổi âm thanh sang base64
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiProvider.model||'gemini-2.5-flash'}:generateContent?key=${geminiProvider.apiKey}`;
-        const body = { contents: [{ role:'user', parts: [
-          { text: 'Hãy chuyển đổi CHÍNH XÁC đoạn ghi âm sau đây thành văn bản tiếng Việt. CHỈ trả về đúng nội dung văn bản đã nói, không thêm bất kỳ lời giải thích, tiêu đề, hay ký tự thừa nào khác.' },
-          { inline_data: { mime_type: mimeType || 'audio/webm', data: base64 } },
-        ]}] };
-        const res = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body), signal: mic2AbortController.signal });
-        if(!res.ok){
-          let msg = `HTTP ${res.status}`;
-          try{ const errData = await res.json(); msg = (errData && errData.error && errData.error.message) || msg; }catch(e){}
-          throw new Error(msg);
-        }
-        const data = await res.json();
+        const kq = await callAI([{ role:'user', text:'Hãy chuyển đổi CHÍNH XÁC đoạn ghi âm sau đây thành văn bản tiếng Việt. CHỈ trả về đúng nội dung văn bản đã nói, không thêm bất kỳ lời giải thích, tiêu đề, hay ký tự thừa nào khác.' }],
+          { tinhNang:'ghi_am_ra_chu', system:'Bạn là công cụ chép lời nói tiếng Việt thành văn bản, chính xác từng chữ.', attachments:[{ name:'ghi-am', mimeType: mimeType || 'audio/webm', base64 }], signal: mic2AbortController.signal }, null);
         if(mic2Cancelled) return; // vừa bị huỷ đúng lúc AI trả lời về xong
-        const text = (((data.candidates||[])[0]||{}).content?.parts||[]).map(p=>p.text||'').join('').trim();
+        const text = (kq.text||'').trim();
         const inputEl = document.getElementById(prefix+'-input');
         if(inputEl && text){ inputEl.value = [baseValueCaptured2, text].filter(Boolean).join(' '); }
         else if(!text){ alert('Không nhận dạng được nội dung nào từ đoạn ghi âm — vui lòng thử lại.'); }
@@ -3350,7 +3280,7 @@
         if(err && err.name==='AbortError'){ /* im lặng */ }
         else{
           console.error('[Nói xong mới ra chữ] Lỗi:', err);
-          alert('Có lỗi khi chuyển đổi âm thanh thành văn bản: '+(err&&err.message||err));
+          alert(err && err.aiThanThien ? err.message : 'Có lỗi khi chuyển đổi âm thanh thành văn bản: '+(err&&err.message||err));
         }
       } finally {
         updateMic2UiOnly(false, false);
@@ -3403,7 +3333,19 @@ Kính thưa bà con nhân dân! Hôm nay Hội Nông dân xã xin thông báo...
 Chỉ dùng các khối trên khi người dùng THỰC SỰ muốn 1 file tải về được hoặc muốn nghe giọng đọc AI. Nếu họ chỉ muốn xem/đọc ngay trong khung chat (không cần tải file) thì trả lời markdown bình thường, KHÔNG cần bọc trong các khối trên. Đồng chí cũng có thể dùng khối mã lập trình bình thường (\`\`\`js, \`\`\`python...) khi được yêu cầu viết code, và dùng bảng markdown (| cột | cột |) khi cần trình bày dạng bảng — cả hai đều tự có nút "Sao chép" riêng.`;
   }
 
-  async function buildAiSystemPrompt(){
+  // Trần độ dài tri thức nạp vào lời dặn của Chat AI (đếm theo ký tự) — tránh mỗi lượt chat gửi kèm
+  // cả kho tài liệu khổng lồ, vừa tốn token vừa vượt giới hạn máy chủ AI. Phần vượt trần bị cắt bỏ.
+  const AI_TRAN_TRI_THUC_CHUNG = 60000;
+  const AI_TRAN_GHI_CHU_CA_NHAN = 40000;
+  function aiCatTriThuc(text, tran){
+    text = String(text || '');
+    if(text.length <= tran) return text;
+    return text.slice(0, tran) + '\n\n(… phần tài liệu còn lại quá dài nên đã được lược bớt …)';
+  }
+  // Câu hỏi có đang muốn tạo file tải về / giọng đọc không — chỉ khi đó mới gửi kèm phần hướng dẫn
+  // cú pháp tạo file (khá dài) cho AI, còn lại thì bỏ đi cho đỡ tốn token.
+  const AI_HOI_TAO_FILE = /power\s*point|pptx?|slide|trình chiếu|word|docx?|excel|xlsx?|bảng tính|pdf|tải về|xuất (ra )?file|tạo (ra )?file|làm (giúp |cho )?(tôi |mình )?(1 |một )?file|\bfile\b|tệp|giọng (đọc|nói)|đọc to|âm thanh|mp3|thuyết minh/i;
+  async function buildAiSystemPrompt(cauHoi){
     let dataSummary = '';
     const list = (state.borrowers||[]).filter(x=>!x.deleted);
     const projects = activeLoanProjects ? activeLoanProjects() : [];
@@ -3440,8 +3382,8 @@ ${projectLines? projectLines+'\n' : ''}- Tổng số hộ đang vay: ${list.leng
         getSystemKnowledgeCached(),
         state.previewMode ? Promise.resolve('') : getUserQuickNoteKnowledgeCached(),
       ]);
-      if(systemKnowledge) knowledgeBlock += `\n\n===== TÀI LIỆU TRI THỨC NỀN DO ADMIN CUNG CẤP (ưu tiên tham khảo khi trả lời nghiệp vụ/hướng dẫn sử dụng) =====\n${systemKnowledge}`;
-      if(personalNotes) knowledgeBlock += `\n\n===== SIÊU GHI CHÚ CÁ NHÂN CỦA NGƯỜI ĐANG CHAT (ưu tiên cao nhất — đây là ghi chú riêng của chính họ) =====\n${personalNotes}`;
+      if(systemKnowledge) knowledgeBlock += `\n\n===== TÀI LIỆU TRI THỨC NỀN DO ADMIN CUNG CẤP (ưu tiên tham khảo khi trả lời nghiệp vụ/hướng dẫn sử dụng) =====\n${aiCatTriThuc(systemKnowledge, AI_TRAN_TRI_THUC_CHUNG)}`;
+      if(personalNotes) knowledgeBlock += `\n\n===== SIÊU GHI CHÚ CÁ NHÂN CỦA NGƯỜI ĐANG CHAT (ưu tiên cao nhất — đây là ghi chú riêng của chính họ) =====\n${aiCatTriThuc(personalNotes, AI_TRAN_GHI_CHU_CA_NHAN)}`;
     }catch(e){ console.error('Nạp Bối cảnh tri thức lỗi:', e); }
     return `Bạn tên là "Chàng Nông dân Thông minh" — trợ lý AI thân thiện, gần gũi, nói năng như một cán bộ Hội Nông dân giàu kinh nghiệm, xưng "Chàng" và LUÔN gọi người dùng là "đồng chí" (tuyệt đối không gọi là "bạn" hay "anh/chị"). Bạn đảm nhiệm 4 vai trò:
 1) Trợ lý nghiệp vụ Hội Nông dân: giải đáp nhanh nghiệp vụ công tác hội, công tác hội viên, chính sách, quy chế cho vay, thủ tục gia hạn nợ, lãi suất, quỹ hỗ trợ nông dân.
@@ -3450,6 +3392,6 @@ ${projectLines? projectLines+'\n' : ''}- Tổng số hộ đang vay: ${list.leng
 4) Trợ lý AI toàn năng: trả lời mọi câu hỏi kiến thức chung, viết/sửa văn bản, gợi ý code, dịch thuật, tư vấn... như một AI thông thường. Bạn còn tạo được file PowerPoint/Word/Excel/PDF thật cho người dùng tải về (xem hướng dẫn cú pháp bên dưới) — lưu ý: chỉ chưa hỗ trợ tạo/hiển thị hình ảnh, âm thanh, video.
 Nếu có mục "TÀI LIỆU TRI THỨC NỀN DO ADMIN CUNG CẤP" và/hoặc "SIÊU GHI CHÚ CÁ NHÂN" bên dưới, hãy ưu tiên dựa vào đó để trả lời chính xác, cá nhân hoá theo đúng quy chế/hướng dẫn/ghi chú riêng của người dùng này, thay vì chỉ dùng kiến thức chung.
 Luôn trả lời bằng tiếng Việt (trừ khi được yêu cầu khác), ngắn gọn, dễ hiểu, đúng trọng tâm, có thể dùng gạch đầu dòng khi liệt kê.${dataSummary}${knowledgeBlock}
-${fileGenerationTrainingText()}`;
+${(cauHoi===undefined || AI_HOI_TAO_FILE.test(String(cauHoi||''))) ? fileGenerationTrainingText() : ''}`;
   }
 

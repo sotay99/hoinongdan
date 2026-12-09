@@ -10,7 +10,7 @@
     let knowledgeBlock = '';
     try{
       const knowledge = await getSystemKnowledgeCached();
-      if(knowledge) knowledgeBlock = `\n\n===== TÀI LIỆU TRI THỨC DO ADMIN CUNG CẤP (ưu tiên đặc biệt các phần liên quan tới "tuyên truyền", chính sách, pháp luật, quy định, phong trào nếu có) =====\n${knowledge}`;
+      if(knowledge) knowledgeBlock = `\n\n===== TÀI LIỆU TRI THỨC DO ADMIN CUNG CẤP (ưu tiên đặc biệt các phần liên quan tới "tuyên truyền", chính sách, pháp luật, quy định, phong trào nếu có) =====\n${aiCatTriThuc(knowledge, AI_TRAN_TRI_THUC_CHUNG)}`;
     }catch(e){ console.error('Nạp Bối cảnh tri thức (Tuyên truyền) lỗi:', e); }
     return `Bạn tên là "Chàng Nông dân Thông minh". LUÔN gọi người dùng là "đồng chí", tuyệt đối không gọi là "bạn" hay "anh/chị". Trong không gian làm việc NÀY — Module "Tạo bài Tuyên truyền" — bạn đóng vai một BIÊN TẬP VIÊN TUYÊN TRUYỀN chuyên nghiệp, đồng hành cùng cán bộ Hội Nông dân cấp xã/phường để tạo ra các sản phẩm truyền thông, tuyên truyền chính sách, pháp luật, quy định, chủ trương, phong trào thi đua... tới hội viên nông dân và mọi tầng lớp nhân dân.
 
@@ -134,16 +134,6 @@ ${fileGenerationTrainingText()}`;
     renderPropagandaOverlay();
     savePropagandaChatToCloud(chat);
   }
-  function getActivePropagandaProvider(){
-    if(!state.aiProviders || !state.aiProviders.length) return null;
-    return state.aiProviders.find(p=>p.id===state.propagandaActiveProviderId) || state.aiProviders[0];
-  }
-  function selectPropagandaProvider(id){
-    state.propagandaActiveProviderId = id;
-    lset('hnd_propaganda_active_provider', id);
-    state._propagandaModelMenuOpen = false;
-    renderPropagandaOverlay();
-  }
   async function runPropagandaAssistantTurn(chat, attachmentsForApi){
     state.propagandaSending = true;
     state.propagandaAbortController = new AbortController();
@@ -152,7 +142,7 @@ ${fileGenerationTrainingText()}`;
     renderPropagandaOverlay();
     const sysPrompt = await buildPropagandaSystemPrompt();
     try{
-      const result = await callAIWithFallback(chat.messages.slice(0,-1), { attachments: attachmentsForApi||[], webSearch: state.propagandaWebSearchOn, systemPromptOverride: sysPrompt, signal: state.propagandaAbortController.signal }, (partial)=>{
+      const result = await callAI(chat.messages.slice(0,-1), { tinhNang:'tuyen_truyen', attachments: attachmentsForApi||[], webSearch: state.propagandaWebSearchOn, system: sysPrompt, gioiHanLichSu: AI_LICH_SU_CHAT, signal: state.propagandaAbortController.signal }, (partial)=>{
         assistantMsg.text = partial;
         const bubbleEl = document.getElementById('pg-streaming-bubble');
         if(bubbleEl){
@@ -163,7 +153,7 @@ ${fileGenerationTrainingText()}`;
       });
       assistantMsg.text = result.text;
     }catch(e){
-      assistantMsg.text = (e && e.name==='AbortError') ? 'Đồng chí đã dừng câu trả lời này.' : 'Xin lỗi, đã có lỗi xảy ra khi trả lời. Đồng chí thử lại nhé.';
+      assistantMsg.text = (e && e.name==='AbortError') ? 'Đồng chí đã dừng câu trả lời này.' : aiLoiHienThi(e, 'Xin lỗi, đã có lỗi xảy ra khi trả lời. Đồng chí thử lại nhé.');
     }
     delete assistantMsg.streaming;
     chat.updatedAt = new Date().toISOString();
@@ -242,293 +232,157 @@ ${fileGenerationTrainingText()}`;
     state.propagandaPendingAttachments.splice(idx,1);
     renderPropagandaOverlay();
   }
-  // Gọi Gemini API bằng ĐÚNG Cấu hình AI (model) mà người dùng đang chọn ở thanh model phía trên
-  // ô nhập liệu. opts.attachments: tệp/ảnh đính kèm cho tin nhắn CUỐI CÙNG. opts.webSearch: bật
-  // Google Search grounding (chế độ "Tìm kiếm web") cho lượt trả lời này.
-  // ---------------------------------------------------------------------
-  // Nhận diện "hãng" của 1 Cấu hình AI dựa trên tên model/tên gợi nhớ mà Admin đã nhập, để hệ
-  // thống tự biết đâu là API Key Gemini, đâu là ChatGPT (OpenAI), đâu là Claude (Anthropic)...
-  // ---------------------------------------------------------------------
-  function aiVendorOf(p){
-    const s = (((p&&p.model)||'') + ' ' + ((p&&p.label)||'')).toLowerCase();
-    if(s.includes('gemini')) return 'gemini';
-    if(s.includes('gpt') || s.includes('openai') || s.includes('chatgpt') || /\bo[134]\b/.test(s)) return 'openai';
-    if(s.includes('claude') || s.includes('anthropic')) return 'anthropic';
-    return 'unknown';
-  }
+  // =====================================================================
+  // GỌI AI — MỘT CỬA DUY NHẤT cho toàn app: mọi tính năng AI đều đi qua máy chủ "aiGemini"
+  // (Cloud Run, functions/ai-gemini.js). Khoá Gemini nằm trong Secret Manager phía máy chủ, trình
+  // duyệt KHÔNG bao giờ thấy khoá. Máy chủ tự chọn model, kiểm tra đăng nhập và hạn mức mỗi ngày.
+  // Gọi THẲNG địa chỉ Cloud Run (không qua rewrite của Hosting vì Hosting cắt kết nối sau 60 giây).
+  //
+  // callAI(messages, opts, onDelta) -> { text, nguon, usage }
+  //   messages: [{ role:'user'|'assistant', text }]
+  //   opts.tinhNang   : tên tính năng để thống kê (chữ thường, số, gạch dưới) — vd 'chat', 'tuyen_truyen'
+  //   opts.system     : lời dặn hệ thống; bỏ trống thì dùng lời dặn ngắn (KHÔNG nạp tri thức)
+  //   opts.attachments: [{ name, mimeType, base64 }] gắn vào tin nhắn CUỐI CÙNG
+  //   opts.webSearch  : bật Tìm kiếm web (Google Search)
+  //   opts.json       : bắt AI trả về đúng JSON (không kèm chữ thừa)
+  //   opts.suyNghi    : 'tat' (mặc định) | 'thap' — cho AI nghĩ kỹ hơn một chút với việc khó
+  //   opts.maxOutputTokens, opts.signal (AbortController), opts.gioiHanLichSu (số tin nhắn gần nhất)
+  // Lỗi: NÉM Error có e.ma (mã lỗi) và e.message là câu thông báo thân thiện, hiện thẳng cho người
+  // dùng được. Người dùng tự bấm dừng thì ném lại AbortError như cũ.
+  // =====================================================================
+  const AI_MAY_CHU_URL = 'https://asia-southeast1-congtachoinongdan.cloudfunctions.net/aiGemini';
+  const AI_CAN_DANG_NHAP = 'Đồng chí cần đăng nhập trước khi dùng tính năng này.';
+  const AI_MIME_DOC_DUOC = /^(image|audio)\/[a-z0-9.+-]+$|^application\/pdf$|^text\/(plain|csv|markdown|html)$/i;
+  const AI_MIME_LA_CHU = /^text\/|^application\/(json|xml|javascript)$/i;
+  // Chat và Tuyên truyền chỉ gửi kèm chừng này tin nhắn gần nhất (cũ hơn thì AI không cần đọc lại) —
+  // đỡ tốn token mà vẫn đủ mạch hội thoại.
+  const AI_LICH_SU_CHAT = 16;
 
-  // Gọi 1 lượt Gemini duy nhất theo cơ chế STREAMING (:streamGenerateContent?alt=sse) — đọc từng
-  // đoạn nhỏ ngay khi AI vừa xử lý xong, gọi onDelta(fullTextSoFar) liên tục để giao diện tuôn chữ
-  // mượt mà. LƯU Ý: hàm này THROW lỗi (không tự bắt) để hàm điều phối bên ngoài quyết định có
-  // chuyển sang tầng dự phòng tiếp theo hay không.
-  async function callGeminiOnce(provider, model, messages, opts, onDelta){
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${provider.apiKey}`;
-    const contents = messages.map((m,i)=>{
-      const parts = [{text:m.text||''}];
-      if(i===messages.length-1 && opts.attachments && opts.attachments.length){
-        opts.attachments.forEach(a=> parts.push({ inline_data:{ mime_type:a.mimeType, data:a.base64 } }));
-      }
-      return { role: m.role==='assistant' ? 'model' : 'user', parts };
-    });
-    const body = { system_instruction:{ parts:[{text: opts.systemPromptOverride || await buildAiSystemPrompt()}] }, contents };
-    if(opts.webSearch) body.tools = [{ google_search:{} }]; // chế độ "Tìm kiếm web" — chỉ hoạt động với các model Gemini có hỗ trợ grounding
-    const res = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body), signal: opts.signal });
-    if(!res.ok){
-      let msg = `HTTP ${res.status}`;
-      try{ const errData = await res.json(); msg = (errData && errData.error && errData.error.message) || (Array.isArray(errData) && errData[0] && errData[0].error && errData[0].error.message) || msg; }catch(e){}
-      throw new Error(`[Gemini ${model}] ${msg}`);
-    }
-    let fullText = '';
-    if(!res.body || !res.body.getReader){
-      // Môi trường không hỗ trợ đọc luồng (hiếm gặp) -> rơi về đọc trọn gói 1 lần cho an toàn
-      const data = await res.json();
-      const arr = Array.isArray(data) ? data : [data];
-      arr.forEach(obj=>{
-        if(obj && obj.error) throw new Error(`[Gemini ${model}] ${obj.error.message || 'lỗi không xác định'}`);
-        const parts = obj && obj.candidates && obj.candidates[0] && obj.candidates[0].content && obj.candidates[0].content.parts;
-        if(parts) fullText += parts.map(p=>p.text||'').join('');
-      });
-      if(onDelta) onDelta(fullText);
-      if(!fullText.trim()) throw new Error(`[Gemini ${model}] Không có nội dung trả về (có thể bị chặn an toàn hoặc quá tải).`);
-      return { text: fullText.trim() };
-    }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let buffer = '';
-    while(true){
-      const { done, value } = await reader.read();
-      if(done) break;
-      buffer += decoder.decode(value, { stream:true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop(); // giữ lại phần dòng còn dở dang cho lượt đọc kế tiếp
-      for(const line of lines){
-        const trimmed = line.trim();
-        if(!trimmed.startsWith('data:')) continue;
-        const jsonStr = trimmed.slice(5).trim();
-        if(!jsonStr) continue;
-        let obj;
-        try{ obj = JSON.parse(jsonStr); }catch(e){ continue; /* dòng chưa trọn vẹn — đợi chunk sau */ }
-        if(obj.error) throw new Error(`[Gemini ${model}] ${obj.error.message || 'lỗi không xác định'}`);
-        const parts = obj.candidates && obj.candidates[0] && obj.candidates[0].content && obj.candidates[0].content.parts;
-        if(parts){
-          const deltaText = parts.map(p=>p.text||'').join('');
-          if(deltaText){ fullText += deltaText; if(onDelta) onDelta(fullText); }
-        }
-      }
-    }
-    if(!fullText.trim()) throw new Error(`[Gemini ${model}] Không có nội dung trả về (có thể bị chặn an toàn hoặc quá tải).`);
-    return { text: fullText.trim() };
+  function aiLoi(ma, thongDiep){
+    const e = new Error(thongDiep);
+    e.ma = ma; e.aiThanThien = true;
+    return e;
   }
-
-  // Nếu Admin gõ chung chung/sai ("chatgpt", "gpt", để trống...) thì OpenAI sẽ báo lỗi 400
-  // "invalid model ID" ngay lập tức — tự động ép về 1 Model ID CỤ THỂ, hợp lệ. LƯU Ý: model
-  // "gpt-4o-mini" đã ngừng được khuyến nghị (OpenAI đang chuyển hẳn sang dòng GPT-5), model thay
-  // thế hiện hành cho nhu cầu chi phí thấp/độ trễ thấp là "gpt-5-mini".
-  function sanitizeOpenAIModel(raw){
-    const m = (raw||'').trim();
-    const invalid = ['', 'chatgpt', 'chat gpt', 'chat-gpt', 'gpt', 'gpt chat', 'openai', 'chat gpt 4', 'gpt4', 'gpt-4'];
-    if(invalid.includes(m.toLowerCase())) return 'gpt-5-mini';
-    return m;
+  // Câu hiển thị cho người dùng khi gọi AI lỗi: lỗi do máy chủ AI báo thì đã là câu thân thiện, hiện
+  // nguyên văn; lỗi lạ khác thì dùng câu mặc định.
+  function aiLoiHienThi(e, macDinh){
+    if(e && e.aiThanThien) return e.message;
+    return macDinh || 'Xin lỗi, đã có lỗi xảy ra khi gọi AI. Đồng chí thử lại nhé.';
   }
-  // Gọi 1 lượt OpenAI (ChatGPT) — chuẩn Chat Completions, cũng hỗ trợ streaming SSE. THROW lỗi
-  // khi thất bại, để hàm điều phối quyết định tầng kế tiếp.
-  async function callOpenAIOnce(provider, messages, opts, onDelta){
-    const model = sanitizeOpenAIModel(provider.model);
-    const oaMessages = [{ role:'system', content: opts.systemPromptOverride || await buildAiSystemPrompt() }];
-    messages.forEach((m,i)=>{
-      if(i===messages.length-1 && opts.attachments && opts.attachments.length){
-        const contentArr = [{ type:'text', text:m.text||'' }];
-        opts.attachments.forEach(a=>{
-          if((a.mimeType||'').startsWith('image/')) contentArr.push({ type:'image_url', image_url:{ url:`data:${a.mimeType};base64,${a.base64}` } });
+  // Lời dặn hệ thống NGẮN cho các việc cụ thể (trích xuất hồ sơ, soạn biểu mẫu, đặt tên...) — các
+  // việc này đã có hướng dẫn riêng trong tin nhắn, không cần nạp kho tri thức cho tốn token.
+  function aiHeThongNgan(){
+    return 'Bạn tên là "Chàng Nông dân Thông minh" — trợ lý AI của Hội Nông dân Việt Nam. LUÔN gọi người dùng là "đồng chí" (không gọi "bạn" hay "anh/chị"). Trả lời bằng tiếng Việt, đúng yêu cầu, đúng định dạng được dặn.';
+  }
+  function aiBase64SangChu(b64){
+    try{
+      const bin = atob(b64 || '');
+      const bytes = new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder('utf-8').decode(bytes);
+    }catch(e){ return ''; }
+  }
+  // Đổi danh sách tin nhắn của app sang dạng "contents" mà máy chủ nhận.
+  function aiDungContents(messages, attachments){
+    const contents = messages.map((m, i)=>{
+      const parts = [];
+      let text = (m && m.text) || '';
+      const laCuoi = i === messages.length - 1;
+      if(laCuoi && attachments && attachments.length){
+        attachments.forEach(a=>{
+          if(!a || !a.base64) return;
+          const mime = String(a.mimeType || '').split(';')[0].trim().toLowerCase();
+          if(AI_MIME_DOC_DUOC.test(mime)) parts.push({ inlineData:{ mimeType: mime, data: a.base64 } });
+          else if(AI_MIME_LA_CHU.test(mime)) text += `\n\n[Nội dung tệp "${a.name||'tệp'}"]\n${aiBase64SangChu(a.base64)}`;
+          else text += `\n\n[Tệp "${a.name||'tệp'}" thuộc loại AI không đọc được trực tiếp (chỉ đọc được ảnh, PDF, âm thanh, tệp chữ) — hãy nói rõ với người dùng điều này.]`;
         });
-        oaMessages.push({ role: m.role==='assistant'?'assistant':'user', content: contentArr });
-      } else {
-        oaMessages.push({ role: m.role==='assistant'?'assistant':'user', content: m.text||'' });
       }
+      if(text || !parts.length) parts.unshift({ text: text || '(trống)' });
+      return { role: (m && (m.role==='assistant' || m.role==='model' || m.role==='ai')) ? 'model' : 'user', parts };
     });
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method:'POST',
-      headers:{ 'Content-Type':'application/json', 'Authorization': `Bearer ${provider.apiKey}` },
-      body: JSON.stringify({ model, messages: oaMessages, stream:true }),
-      signal: opts.signal,
-    });
-    if(!res.ok){
-      let msg = `HTTP ${res.status}`;
-      try{ const errData = await res.json(); msg = (errData && errData.error && errData.error.message) || msg; }catch(e){}
-      throw new Error(`[OpenAI ${model}] ${msg}`);
-    }
-    let fullText = '';
-    if(!res.body || !res.body.getReader){
-      const data = await res.json();
-      fullText = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
-      if(onDelta) onDelta(fullText);
-      if(!fullText.trim()) throw new Error(`[OpenAI ${model}] Không có nội dung trả về.`);
-      return { text: fullText.trim() };
-    }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let buffer = '';
-    while(true){
-      const { done, value } = await reader.read();
-      if(done) break;
-      buffer += decoder.decode(value, { stream:true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop();
-      for(const line of lines){
-        const trimmed = line.trim();
-        if(!trimmed.startsWith('data:')) continue;
-        const jsonStr = trimmed.slice(5).trim();
-        if(!jsonStr || jsonStr==='[DONE]') continue;
-        let obj;
-        try{ obj = JSON.parse(jsonStr); }catch(e){ continue; }
-        if(obj.error) throw new Error(`[OpenAI ${model}] ${obj.error.message || 'lỗi không xác định'}`);
-        const deltaText = obj.choices && obj.choices[0] && obj.choices[0].delta && obj.choices[0].delta.content;
-        if(deltaText){ fullText += deltaText; if(onDelta) onDelta(fullText); }
-      }
-    }
-    if(!fullText.trim()) throw new Error(`[OpenAI ${model}] Không có nội dung trả về.`);
-    return { text: fullText.trim() };
+    return contents;
   }
-
-  // Gọi 1 lượt Anthropic (Claude) — chuẩn Messages API, hỗ trợ streaming SSE. THROW lỗi khi thất bại.
-  async function callAnthropicOnce(provider, messages, opts, onDelta){
-    const model = provider.model || 'claude-3-5-sonnet-20241022';
-    const anthMessages = messages.map((m,i)=>{
-      if(i===messages.length-1 && opts.attachments && opts.attachments.length){
-        const contentArr = [{ type:'text', text:m.text||'' }];
-        opts.attachments.forEach(a=>{
-          if((a.mimeType||'').startsWith('image/')) contentArr.push({ type:'image', source:{ type:'base64', media_type:a.mimeType, data:a.base64 } });
-        });
-        return { role: m.role==='assistant'?'assistant':'user', content: contentArr };
-      }
-      return { role: m.role==='assistant'?'assistant':'user', content: m.text||'' };
-    });
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method:'POST',
-      headers:{
-        'Content-Type':'application/json', 'x-api-key': provider.apiKey,
-        'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true',
-      },
-      body: JSON.stringify({ model, max_tokens:4096, system: opts.systemPromptOverride || await buildAiSystemPrompt(), messages: anthMessages, stream:true }),
-      signal: opts.signal,
-    });
-    if(!res.ok){
-      let msg = `HTTP ${res.status}`;
-      try{ const errData = await res.json(); msg = (errData && errData.error && errData.error.message) || msg; }catch(e){}
-      throw new Error(`[Claude ${model}] ${msg}`);
-    }
-    let fullText = '';
-    if(!res.body || !res.body.getReader){
-      const data = await res.json();
-      fullText = (data.content||[]).map(c=>c.text||'').join('');
-      if(onDelta) onDelta(fullText);
-      if(!fullText.trim()) throw new Error(`[Claude ${model}] Không có nội dung trả về.`);
-      return { text: fullText.trim() };
-    }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let buffer = '';
-    while(true){
-      const { done, value } = await reader.read();
-      if(done) break;
-      buffer += decoder.decode(value, { stream:true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop();
-      for(const line of lines){
-        const trimmed = line.trim();
-        if(!trimmed.startsWith('data:')) continue;
-        const jsonStr = trimmed.slice(5).trim();
-        if(!jsonStr) continue;
-        let obj;
-        try{ obj = JSON.parse(jsonStr); }catch(e){ continue; }
-        if(obj.type==='content_block_delta' && obj.delta && obj.delta.text){ fullText += obj.delta.text; if(onDelta) onDelta(fullText); }
-        else if(obj.type==='error'){ throw new Error(`[Claude ${model}] ${(obj.error && obj.error.message) || 'lỗi không xác định'}`); }
-      }
-    }
-    if(!fullText.trim()) throw new Error(`[Claude ${model}] Không có nội dung trả về.`);
-    return { text: fullText.trim() };
+  // Người đang dùng có được gọi AI không: phải đăng nhập Google thật (không phải khách tham quan).
+  function aiCoTheDung(){
+    const user = (typeof auth!=='undefined' && auth) ? auth.currentUser : null;
+    return !!(user && !user.isAnonymous && !state.previewMode);
   }
-
-  // ---------------------------------------------------------------------
-  // BỘ ĐIỀU PHỐI "DỰ PHÒNG TỰ ĐỘNG 3 TẦNG" — đây là hàm DUY NHẤT mà giao diện chat gọi tới.
-  // TẦNG 1: gemini-pro-latest (API Key Gemini trong Cấu hình AI).
-  // TẦNG 2: nếu Tầng 1 lỗi bất kỳ kiểu gì (quá tải, 429, 503, 404 model đã ngừng hỗ trợ, mất
-  //         mạng...) -> ÂM THẦM chuyển sang gemini-flash-latest, dùng CHUNG API Key Gemini đó.
-  // TẦNG 3: nếu Tầng 2 cũng lỗi -> kiểm tra trong Cấu hình AI có API Key của hãng khác không (vd
-  //         ChatGPT/Claude); nếu có thì âm thầm gọi hãng đó để "cứu nguy"; nếu không có gì khác
-  //         ngoài đúng 1 API Key Gemini thì mới báo lỗi thân thiện cho người dùng.
-  // LƯU Ý QUAN TRỌNG: dùng alias "-latest" (gemini-pro-latest / gemini-flash-latest) thay vì ghim
-  // cứng 1 phiên bản cụ thể (như "gemini-1.5-pro") — vì Google đổi/khai tử phiên bản Gemini rất
-  // nhanh (chỉ trong vài tháng), ghim cứng version cụ thể sẽ tái diễn lỗi 404 "model not found"
-  // sau một thời gian. Alias "-latest" tự động trỏ sang bản mới nhất Google phát hành, có báo
-  // trước 2 tuần khi đổi model đứng sau alias — không cần sửa code lại mỗi khi Google nâng cấp.
-  // Toàn bộ quá trình chuyển tầng diễn ra NGẦM — người dùng không thấy bất kỳ cảnh báo lỗi đỏ nào,
-  // chỉ thấy bong bóng "đang suy nghĩ" hơi lâu hơn bình thường rồi có câu trả lời bình thường.
-  // Ngoại lệ: nếu người dùng tự tay CHỌN đích danh 1 model không phải Gemini ở thanh chọn model,
-  // hệ thống tôn trọng đúng lựa chọn đó (không tự ý chuyển sang Gemini).
-  // ---------------------------------------------------------------------
-  async function callAIWithFallback(messages, opts, onDelta){
+  async function callAI(messages, opts, onDelta){
     opts = opts || {};
-    if(!state.aiProviders || !state.aiProviders.length) await loadAiProviders();
-    const providers = state.aiProviders || [];
-    if(!providers.length){
-      return { text:'Admin chưa cấu hình API AI nào. Vui lòng vào Module "CÀI ĐẶT ADMIN → Cấu hình AI" để thêm API Key.' };
+    if(!aiCoTheDung()) throw aiLoi('CAN_DANG_NHAP', AI_CAN_DANG_NHAP);
+    const user = auth.currentUser;
+    let token;
+    try{ token = await user.getIdToken(); }
+    catch(e){ throw aiLoi('CAN_DANG_NHAP', 'Phiên đăng nhập đã hết hạn. Đồng chí đăng nhập lại rồi thử lại nhé.'); }
+
+    let list = (messages || []).filter(m=> m && (m.text || m===messages[messages.length-1]));
+    if(opts.gioiHanLichSu && list.length > opts.gioiHanLichSu){
+      list = list.slice(-opts.gioiHanLichSu);
+      while(list.length > 1 && list[0].role !== 'user') list = list.slice(1);
     }
-    const selected = getActiveAiProvider();
-    const selectedVendor = selected ? aiVendorOf(selected) : null;
+    const body = {
+      action: String(opts.tinhNang || 'khac').toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40) || 'khac',
+      system: opts.system || opts.systemPromptOverride || aiHeThongNgan(),
+      contents: aiDungContents(list, opts.attachments),
+      webSearch: !!opts.webSearch,
+      json: !!opts.json,
+      suyNghi: opts.suyNghi === 'thap' ? 'thap' : 'tat',
+      maxOutputTokens: opts.maxOutputTokens || 16384,
+      stream: true,
+    };
 
-    // Người dùng tự chọn đích danh 1 model KHÔNG PHẢI Gemini -> tôn trọng lựa chọn, không áp dụng
-    // cơ chế 3 tầng dành riêng cho Gemini (cơ chế này chỉ để chống nghẽn/quá tải của Gemini).
-    if(selected && selectedVendor && selectedVendor !== 'gemini'){
-      try{
-        if(selectedVendor==='anthropic') return await callAnthropicOnce(selected, messages, opts, onDelta);
-        return await callOpenAIOnce(selected, messages, opts, onDelta);
-      }catch(e){
-        if(e && e.name==='AbortError') throw e; // người dùng chủ động dừng -> KHÔNG dò tầng khác
-        console.error('[AI] Model đang chọn gặp lỗi:', e);
-        return { text:'Xin lỗi, hệ thống AI đang gặp sự cố với model đang chọn. Đồng chí thử lại sau ít phút hoặc đổi sang model khác ở thanh chọn model phía trên nhé.' };
-      }
+    let res;
+    try{
+      res = await fetch(AI_MAY_CHU_URL, {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token },
+        body: JSON.stringify(body),
+        signal: opts.signal,
+      });
+    }catch(e){
+      if(e && e.name==='AbortError') throw e;
+      throw aiLoi('LOI_KET_NOI', 'Không kết nối được máy chủ AI. Đồng chí kiểm tra mạng rồi thử lại nhé.');
+    }
+    if(!res.ok){
+      let data = null;
+      try{ data = await res.json(); }catch(e){}
+      if(res.status === 401) throw aiLoi('CAN_DANG_NHAP', (data && data.loi) || AI_CAN_DANG_NHAP);
+      throw aiLoi((data && data.ma) || ('HTTP_' + res.status), (data && data.loi) || `Máy chủ AI báo lỗi (${res.status}). Đồng chí thử lại sau ít phút nhé.`);
     }
 
-    const geminiProvider = (selected && selectedVendor==='gemini') ? selected : providers.find(p=> p.apiKey && aiVendorOf(p)==='gemini');
-
-    if(geminiProvider && geminiProvider.apiKey){
-      // ---- TẦNG 1: gemini-pro-latest ----
-      try{
-        return await callGeminiOnce(geminiProvider, 'gemini-pro-latest', messages, opts, onDelta);
-      }catch(e1){
-        if(e1 && e1.name==='AbortError') throw e1; // người dùng chủ động dừng -> KHÔNG dò tầng khác
-        console.warn('[AI Fallback] Tầng 1 (gemini-pro-latest) lỗi -> âm thầm chuyển Tầng 2:', e1);
-        if(onDelta) onDelta(''); // đưa bong bóng về lại trạng thái "đang suy nghĩ" trong lúc chuyển tầng
-        // ---- TẦNG 2: gemini-flash-latest (dùng chung API Key Gemini) ----
-        try{
-          return await callGeminiOnce(geminiProvider, 'gemini-flash-latest', messages, opts, onDelta);
-        }catch(e2){
-          if(e2 && e2.name==='AbortError') throw e2;
-          console.warn('[AI Fallback] Tầng 2 (gemini-flash-latest) cũng lỗi -> âm thầm chuyển Tầng 3:', e2);
-          if(onDelta) onDelta('');
+    let full = '', xong = null;
+    const xuLyDong = (dong)=>{
+      const t = dong.trim();
+      if(!t) return;
+      let obj;
+      try{ obj = JSON.parse(t); }catch(e){ return; }
+      if(obj.loai === 'chu' && obj.t){ full += obj.t; if(onDelta) onDelta(full); }
+      else if(obj.loai === 'xong') xong = obj;
+      else if(obj.loai === 'loi') throw aiLoi(obj.ma || 'LOI_MAY_CHU', obj.loi || 'Máy chủ AI gặp lỗi. Đồng chí thử lại nhé.');
+    };
+    try{
+      if(res.body && res.body.getReader){
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let dem = '';
+        for(;;){
+          const { done, value } = await reader.read();
+          if(done) break;
+          dem += decoder.decode(value, { stream:true });
+          const dong = dem.split('\n');
+          dem = dong.pop();
+          dong.forEach(xuLyDong);
         }
+        xuLyDong(dem);
+      } else {
+        (await res.text()).split('\n').forEach(xuLyDong);
       }
+    }catch(e){
+      if(e && (e.name==='AbortError' || e.aiThanThien)) throw e;
+      throw aiLoi('LOI_KET_NOI', 'Kết nối với máy chủ AI bị ngắt giữa chừng. Đồng chí thử lại nhé.');
     }
-
-    // ---- TẦNG 3: hãng khác trong Cấu hình AI (nếu Admin có gắn thêm, vd ChatGPT/Claude) ----
-    const otherProvider = providers.find(p=> p!==geminiProvider && p.apiKey && aiVendorOf(p)!=='gemini');
-    if(otherProvider){
-      try{
-        const vendor = aiVendorOf(otherProvider);
-        if(vendor==='anthropic') return await callAnthropicOnce(otherProvider, messages, opts, onDelta);
-        return await callOpenAIOnce(otherProvider, messages, opts, onDelta);
-      }catch(e3){
-        if(e3 && e3.name==='AbortError') throw e3;
-        console.error('[AI Fallback] Tầng 3 (hãng khác) cũng lỗi:', e3);
-      }
-    }
-
-    if(!geminiProvider){
-      return { text:'Admin chưa cấu hình API AI Gemini hợp lệ. Vui lòng vào Module "CÀI ĐẶT ADMIN → Cấu hình AI" để thêm API Key.' };
-    }
-    // Chỉ có ĐÚNG 1 API Key Gemini (không có hãng nào khác để cứu nguy) và cả 2 tầng Gemini đều lỗi.
-    return { text:'Xin lỗi, hệ thống AI hiện đang quá tải, chưa thể trả lời ngay lúc này. Đồng chí vui lòng thử lại sau ít phút nhé!' };
+    if(!xong) throw aiLoi('LOI_KET_NOI', 'Kết nối với máy chủ AI bị ngắt giữa chừng. Đồng chí thử lại nhé.');
+    return { text: full.trim(), nguon: xong.nguon || [], usage: xong.usage || null };
   }
   // Thực hiện 1 lượt gọi AI trả lời cho đúng trạng thái `chat.messages` HIỆN TẠI (không tự thêm
   // tin nhắn người dùng nào) — dùng chung cho: gửi tin nhắn mới, gửi lại sau khi sửa, và "Tải lại"
@@ -540,7 +394,11 @@ ${fileGenerationTrainingText()}`;
     chat.messages.push(assistantMsg);
     renderAiChatOverlay();
     try{
-      const result = await callAIWithFallback(chat.messages.slice(0,-1), { attachments: attachmentsForApi||[], webSearch: state.aiWebSearchOn, signal: state.aiAbortController.signal }, (partial)=>{
+      const lichSu = chat.messages.slice(0,-1).filter(m=> !m.loiAi); // bỏ các câu báo lỗi cũ, AI không cần đọc
+      // Hai câu hỏi gần nhất — để biết người dùng có đang muốn tạo file không (vd "làm file đó đi").
+      const cauHoiCuoi = lichSu.filter(m=> m.role==='user').slice(-2).map(m=> m.text||'').join('\n');
+      const sysPrompt = await buildAiSystemPrompt(cauHoiCuoi);
+      const result = await callAI(lichSu, { tinhNang:'chat', attachments: attachmentsForApi||[], webSearch: state.aiWebSearchOn, system: sysPrompt, gioiHanLichSu: AI_LICH_SU_CHAT, signal: state.aiAbortController.signal }, (partial)=>{
         assistantMsg.text = partial;
         const bubbleEl = document.getElementById('ai-streaming-bubble');
         if(bubbleEl){
@@ -557,7 +415,8 @@ ${fileGenerationTrainingText()}`;
       });
       assistantMsg.text = result.text;
     }catch(e){
-      assistantMsg.text = (e && e.name==='AbortError') ? 'Đồng chí đã dừng câu trả lời này.' : 'Xin lỗi, đã có lỗi xảy ra khi trả lời. Đồng chí thử lại nhé.';
+      assistantMsg.text = (e && e.name==='AbortError') ? 'Đồng chí đã dừng câu trả lời này.' : aiLoiHienThi(e, 'Xin lỗi, đã có lỗi xảy ra khi trả lời. Đồng chí thử lại nhé.');
+      assistantMsg.loiAi = !(e && e.name==='AbortError');
     }
     delete assistantMsg.streaming;
     chat.updatedAt = new Date().toISOString();
@@ -567,7 +426,7 @@ ${fileGenerationTrainingText()}`;
     saveAiChatToCloud(chat);
     // Yêu cầu 7: sau lượt trao đổi ĐẦU TIÊN của 1 đoạn chat mới, để AI tự đặt tên ngắn gọn cho
     // đoạn chat đó (giống các mô hình AI hiện nay), thay vì chỉ lấy tạm mấy chữ đầu câu hỏi.
-    if(chat.messages.filter(m=>m.role==='user').length===1 && chat.messages.filter(m=>m.role==='assistant').length===1){
+    if(!assistantMsg.loiAi && chat.messages.filter(m=>m.role==='user').length===1 && chat.messages.filter(m=>m.role==='assistant').length===1){
       generateChatTitle(chat);
     }
   }
@@ -778,7 +637,7 @@ ${fileGenerationTrainingText()}`;
       const firstAssistant = chat.messages.find(m=>m.role==='assistant' && !m.streaming);
       if(!firstUser || !firstUser.text) return;
       const askText = `Dựa vào đoạn hội thoại sau, hãy đặt 1 tiêu đề thật ngắn gọn (tối đa 6 từ, không quá 40 ký tự, không dùng dấu ngoặc kép, không chấm câu ở cuối, không giải thích gì thêm — CHỈ trả lời đúng tiêu đề) tóm tắt chủ đề chính của đoạn hội thoại:\nNgười dùng: ${firstUser.text.slice(0,300)}\n${firstAssistant && firstAssistant.text? 'Trợ lý: '+firstAssistant.text.slice(0,300) : ''}`;
-      const result = await callAIWithFallback([{ role:'user', text: askText }], {}, null);
+      const result = await callAI([{ role:'user', text: askText }], { tinhNang:'dat_ten_chat', maxOutputTokens:256 }, null);
       const title = (result.text||'').replace(/["'“”‘’\n]/g,'').trim().replace(/[.。]$/,'').slice(0,60);
       if(title){
         chat.title = title;
@@ -833,7 +692,6 @@ ${fileGenerationTrainingText()}`;
       firstCreate = true;
     }
     const chat = state.aiChats.find(c=>c.id===state.aiActiveChatId);
-    const provider = getActiveAiProvider();
     let lastUserIdx = -1;
     if(chat) chat.messages.forEach((mm,i)=>{ if(mm.role==='user') lastUserIdx = i; });
     // Yêu cầu 6: chỉ tự cuộn xuống đáy nếu người dùng ĐANG ở gần đáy trước khi render lại (đúng
@@ -898,18 +756,9 @@ ${fileGenerationTrainingText()}`;
               }).join('')}
         </div>
 
-        <div class="ai-model-bar">
-          <div class="ai-model-select" id="ai-model-select">
-            <span>${provider? `🧠 ${escapeHtml(provider.label||provider.model)}` : '⚠️ Chưa cấu hình AI'}</span><span class="ai-model-caret">▾</span>
-            ${state._aiModelMenuOpen? `<div class="ai-model-dropdown">
-              ${state.aiProviders.length? state.aiProviders.map(p=>`
-                <div class="ai-model-opt ${provider&&p.id===provider.id?'active':''}" data-ai-select-provider="${p.id}">
-                  ${escapeHtml(p.label||p.model)}<span class="sub">${escapeHtml(p.model)}</span>
-                </div>`).join('') : `<div class="ai-model-opt sub">Chưa có cấu hình AI nào — vào "CÀI ĐẶT ADMIN" để thêm.</div>`}
-            </div>` : ''}
-          </div>
-          ${state.aiWebSearchOn? `<span class="ai-model-select" style="background:rgba(199,154,43,.18); margin-left:8px;">🌐 Đang bật Tìm kiếm web</span>` : ''}
-        </div>
+        ${state.aiWebSearchOn? `<div class="ai-model-bar">
+          <span class="ai-model-select" style="background:rgba(199,154,43,.18);">🌐 Đang bật Tìm kiếm web</span>
+        </div>` : ''}
 
         ${state.aiPendingAttachments.length? `<div class="ai-attach-row">
           ${state.aiPendingAttachments.map((a,i)=>`<span class="ai-attach-chip">📎 ${escapeHtml(a.name)} <button data-ai-attach-remove="${i}">✕</button></span>`).join('')}
@@ -1013,12 +862,6 @@ ${fileGenerationTrainingText()}`;
       };
     });
 
-    // ---- Thanh chọn model AI đang hoạt động ----
-    const modelSelectEl = document.getElementById('ai-model-select');
-    if(modelSelectEl) modelSelectEl.addEventListener('click', (e)=>{ e.stopPropagation(); toggleAiModelMenu(); });
-    overlay.querySelectorAll('[data-ai-select-provider]').forEach(elx=>{
-      elx.addEventListener('click', (e)=>{ e.stopPropagation(); selectAiProvider(elx.dataset.aiSelectProvider); });
-    });
 
     // ---- Nút "THÊM THÀNH PHẦN" ----
     const addBtn = document.getElementById('ai-add-btn');
@@ -1055,8 +898,8 @@ ${fileGenerationTrainingText()}`;
     // tránh chồng chất listener qua mỗi lần render lại).
     if(firstCreate){
       aiOutsideClickHandler = ()=>{
-        if(state._aiModelMenuOpen || state._aiAddMenuOpen){
-          state._aiModelMenuOpen = false; state._aiAddMenuOpen = false;
+        if(state._aiAddMenuOpen){
+          state._aiAddMenuOpen = false;
           if(document.getElementById('ai-chat-overlay')){
             const inputEl = document.getElementById('ai-input');
             const savedValue = inputEl ? inputEl.value : '';

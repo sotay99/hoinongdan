@@ -984,7 +984,7 @@
   // renderInternalTab() giờ nằm ở 14b-internal-ledger.js (gồm cổng "Chấp nhận và Bắt đầu
   // mở sổ" + toàn bộ Sổ Thu - Chi nội bộ), không còn là trang "đang nâng cấp" tĩnh nữa.
 
-  function buildPropagandaHtml(chat, provider){
+  function buildPropagandaHtml(chat){
     const welcomeHtml = `<div class="ai-bubble assistant">Chào đồng chí! Chàng là "Chàng Nông dân Thông minh" 📣 — hôm nay Chàng đóng vai <b>Biên tập viên Tuyên truyền</b>, sẵn sàng giúp đồng chí tạo:
       <br>📱 Bài viết tuyên truyền mạng xã hội &nbsp; 💬 Tin nhắn Zalo/Messenger &nbsp; 🖼️ Hình ảnh & Poster &nbsp; 🎬 Video tuyên truyền
       <br>🪧 Banner &nbsp; 📢 Kịch bản loa truyền thanh &nbsp; 🖥️ Slide trình chiếu &nbsp; 💡 Khẩu hiệu/Slogan &nbsp; ❓ Hỏi-Đáp tuyên truyền
@@ -1014,12 +1014,6 @@
         ${suggestMenuHtml}
       </div>
       <button class="pg-role-btn pg-confirm-btn" id="pg-confirm-create-btn" ${(!chat || !chat.messages || !chat.messages.length)?'disabled style="opacity:.45; cursor:not-allowed;"':''}>🚀 Tạo bài Tuyên truyền ngay!</button>`;
-    const modelDropdownHtml = state._propagandaModelMenuOpen ? `<div class="ai-model-dropdown">
-        ${state.aiProviders.length ? state.aiProviders.map(p=>`
-          <div class="ai-model-opt ${provider&&p.id===provider.id?'active':''}" data-pg-select-provider="${p.id}">
-            ${escapeHtml(p.label||p.model)}<span class="sub">${escapeHtml(p.model)}</span>
-          </div>`).join('') : `<div class="ai-model-opt sub">Chưa có cấu hình AI nào — vào "CÀI ĐẶT ADMIN" để thêm.</div>`}
-      </div>` : '';
     const addMenuHtml = state._propagandaAddMenuOpen ? `<div class="ai-add-menu">
         <div class="ai-add-opt" data-pg-add="image">🖼️ Tải ảnh lên</div>
         <div class="ai-add-opt" data-pg-add="file">📄 Tải tài liệu lên</div>
@@ -1047,12 +1041,6 @@
         <div class="ai-messages" id="pg-messages">${messagesHtml}</div>
         ${chat && chat.hasVideoRole? `<div style="background:#7a1414; color:#fff; text-align:center; font-weight:800; font-size:13px; padding:10px 14px; margin:0 10% 8px; border-radius:10px; letter-spacing:.2px;">⚠️ CHỨC NĂNG TẠO VIDEO AI LÀ MỘT CHỨC NĂNG CAO CẤP. CHỨC NĂNG NÀY ĐANG ĐƯỢC NÂNG CẤP TRONG TƯƠNG LAI. NÊN HIỆN TẠI CÓ THỂ SẼ CÓ LỖI KHI TẠO VIDEO AI.</div>` : ''}
         <div class="pg-roles" style="padding:8px 10% 0;">${rolesHtml}</div>
-        <div class="ai-model-bar">
-          <div class="ai-model-select" id="pg-model-select">
-            <span>${provider? `🧠 ${escapeHtml(provider.label||provider.model)}` : '⚠️ Chưa cấu hình AI'}</span><span class="ai-model-caret">▾</span>
-            ${modelDropdownHtml}
-          </div>
-        </div>
         ${attachRowHtml}
         <div class="ai-inputbar">
           <div class="ai-add-btn" id="pg-add-btn" role="button" tabindex="0">➕<span class="ai-add-label"> Thêm tài liệu/ảnh</span>${addMenuHtml}</div>
@@ -1252,12 +1240,6 @@
       resendEditedPropagandaMessage(idx, ta? ta.value : '');
     });
 
-    const modelSelectEl = document.getElementById('pg-model-select');
-    if(modelSelectEl) modelSelectEl.addEventListener('click', (e)=>{ e.stopPropagation(); state._propagandaModelMenuOpen = !state._propagandaModelMenuOpen; renderPropagandaOverlay(); });
-    el.querySelectorAll('[data-pg-select-provider]').forEach(elx=>{
-      elx.addEventListener('click', (e)=>{ e.stopPropagation(); selectPropagandaProvider(elx.dataset.pgSelectProvider); });
-    });
-
     const addBtn = document.getElementById('pg-add-btn');
     if(addBtn) addBtn.addEventListener('click', (e)=>{
       e.stopPropagation();
@@ -1303,8 +1285,8 @@
       state._pgOutsideClickBound = true;
       document.addEventListener('click', ()=>{
         if(!state._propagandaOpen) return;
-        if(state._propagandaModelMenuOpen || state._propagandaAddMenuOpen || state._propagandaSuggestMenuOpen){
-          state._propagandaModelMenuOpen = false; state._propagandaAddMenuOpen = false; state._propagandaSuggestMenuOpen = false;
+        if(state._propagandaAddMenuOpen || state._propagandaSuggestMenuOpen){
+          state._propagandaAddMenuOpen = false; state._propagandaSuggestMenuOpen = false;
           if(state._propagandaOpen) renderPropagandaOverlay();
         }
       });
@@ -1319,11 +1301,10 @@
     }
     if(!state._propagandaChatsLoaded){ state._propagandaChatsLoaded = true; loadPropagandaChats().then(()=>{ if(state._propagandaOpen) renderPropagandaOverlay(); }); }
     const chat = state.propagandaChats.find(c=>c.id===state.propagandaActiveChatId);
-    const provider = getActivePropagandaProvider();
     const prevMsgBox = document.getElementById('pg-messages');
     const wasNearBottom = prevMsgBox ? (prevMsgBox.scrollHeight - prevMsgBox.scrollTop - prevMsgBox.clientHeight < 80) : true;
     const prevScrollTop = prevMsgBox ? prevMsgBox.scrollTop : 0;
-    overlay.innerHTML = buildPropagandaHtml(chat, provider);
+    overlay.innerHTML = buildPropagandaHtml(chat);
     wirePropagandaTab(overlay, chat);
     const msgBox = document.getElementById('pg-messages');
     if(msgBox) msgBox.scrollTop = wasNearBottom ? msgBox.scrollHeight : prevScrollTop;
@@ -1801,12 +1782,10 @@
 
   // ---------------------------------------------------------------------
   // Pipeline "AI TIÊU HOÁ TRI THỨC" cho Ghi chú nhanh: gõ chữ / nói / tải ảnh-PDF / tải cả thư mục
-  // đều đi qua ĐÚNG 1 hàm này — luôn ưu tiên Gemini (Pro rồi tới Flash) vì cần khả năng đọc file
-  // (ảnh/PDF) mạnh, trả về đúng cấu trúc JSON {fileName, rawText, digestedText}.
+  // đều đi qua ĐÚNG 1 hàm này (qua máy chủ AI chung), trả về đúng cấu trúc JSON
+  // {fileName, rawText, digestedText}.
   // ---------------------------------------------------------------------
   async function digestNoteInput({ text, attachment, signal }){
-    const provider = (state.aiProviders||[]).find(p=> p.apiKey && aiVendorOf(p)==='gemini');
-    if(!provider){ throw new Error('Chưa có API Key Gemini nào được Admin cấu hình trong "CÀI ĐẶT ADMIN" — không thể xử lý AI tiêu hoá tri thức (cần model đọc file mạnh).'); }
     const instruction = `Bạn là một trợ lý biên tập tri thức cho hệ thống ghi chú cá nhân. LUÔN gọi người dùng là "đồng chí", tuyệt đối không gọi là "bạn" hay "anh/chị". Nhiệm vụ:
 1) Nếu đầu vào có tệp ảnh/PDF đính kèm: hãy OCR toàn bộ nội dung (chữ, bảng biểu, mô tả sơ đồ nếu có) thành văn bản thuần, cố gắng giữ đúng bố cục/thứ tự gốc — gán vào "rawText".
    Nếu đầu vào CHỈ là văn bản gõ tay/nói (không có tệp đính kèm): "rawText" chính là NGUYÊN VĂN văn bản người dùng đã nhập, giữ nguyên không sửa gì.
@@ -1816,15 +1795,13 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
 {"fileName":"...", "rawText":"...", "digestedText":"..."}`;
     const userText = instruction + (text? `\n\nVĂN BẢN NGƯỜI DÙNG NHẬP:\n${text}` : '\n\n(Người dùng không nhập thêm văn bản, chỉ có tệp đính kèm — hãy OCR toàn bộ tệp.)');
     const messages = [{ role:'user', text:userText }];
-    const opts = attachment ? { attachments:[attachment], signal } : { signal };
-    let result;
-    try{
-      result = await callGeminiOnce(provider, 'gemini-pro-latest', messages, opts, null);
-    }catch(e1){
-      if(e1 && e1.name==='AbortError') throw e1; // đã bị dừng chủ động -> không dò tầng dự phòng nữa
-      console.warn('[Ghi chú nhanh] Gemini Pro lỗi, tự động chuyển Flash:', e1);
-      result = await callGeminiOnce(provider, 'gemini-flash-latest', messages, opts, null);
-    }
+    const result = await callAI(messages, {
+      tinhNang:'ghi_chu_tieu_hoa',
+      system:'Bạn là trợ lý biên tập tri thức, chỉ trả lời bằng đúng 1 khối JSON theo yêu cầu.',
+      attachments: attachment ? [attachment] : [],
+      json: true,
+      signal,
+    }, null);
     const cleaned = result.text.trim().replace(/^```json/i,'').replace(/^```/,'').replace(/```$/,'').trim();
     try{
       const parsed = JSON.parse(cleaned);
@@ -2080,11 +2057,9 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
       </div>
 
       <div class="panel">
-        <div class="panel-head"><h3>🤖 Cấu hình AI ("Chàng Nông dân Thông minh")</h3></div>
+        <div class="panel-head"><h3>🤖 AI ("Chàng Nông dân Thông minh")</h3></div>
         <div class="panel-body">
-          <p class="sub" style="margin-top:0;">API Key được lưu bảo mật trên Firebase (system_config/ai_providers), ứng dụng tự kéo về chạy ngầm khi người dùng chat — không hiển thị lại API Key sau khi lưu.</p>
-          <div id="adm-ai-list"></div>
-          <button class="btn btn-ghost btn-sm" id="adm-ai-add-row" style="margin-top:8px;">➕ Thêm cấu hình AI khác</button>
+          <p class="sub" style="margin:0;">Mọi tính năng AI trong ứng dụng dùng chung một khoá Gemini đặt an toàn trên máy chủ Google Cloud — không cần (và không còn chỗ) dán API Key ở đây. Chỉ người đã đăng nhập mới dùng được AI; mỗi người có hạn mức sử dụng riêng mỗi ngày.</p>
         </div>
       </div>
 
@@ -2146,42 +2121,6 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
         renderAdminSettingsTab(el);
       };
     });
-
-    // ---- Khu vực 2: Cấu hình AI ----
-    function renderAiRows(){
-      const listEl = document.getElementById('adm-ai-list');
-      if(!listEl) return;
-      const rows = state.aiProviders||[];
-      listEl.innerHTML = rows.length? rows.map(p=>`
-        <div class="form-grid" data-ai-row="${p.id}" style="border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:10px;">
-          <div class="field"><label>Tên gợi nhớ</label><input class="ai-f-label" value="${p.label||''}" placeholder="vd: Gemini chính"></div>
-          <div class="field"><label>Tên model</label><input class="ai-f-model" value="${p.model||''}" placeholder="vd: gemini-2.5-flash"></div>
-          <div class="field full"><label>API Key</label><input class="ai-f-key" type="password" value="${p.apiKey||''}" placeholder="Dán API Key vào đây"></div>
-          <div class="field full" style="display:flex; gap:8px;">
-            <button class="btn btn-primary btn-sm ai-f-save">💾 Lưu cấu hình AI</button>
-            <button class="btn btn-ghost btn-sm ai-f-del" style="color:var(--red);">Xoá</button>
-          </div>
-        </div>`).join('') : '<div class="empty-state" style="padding:14px 0;">Chưa có cấu hình AI nào. Bấm "➕ Thêm cấu hình AI khác" bên dưới để bắt đầu.</div>';
-      listEl.querySelectorAll('[data-ai-row]').forEach(row=>{
-        const id = row.dataset.aiRow;
-        row.querySelector('.ai-f-save').onclick = async ()=>{
-          const label = row.querySelector('.ai-f-label').value.trim();
-          const model = row.querySelector('.ai-f-model').value.trim() || 'gemini-2.5-flash';
-          const apiKey = row.querySelector('.ai-f-key').value.trim();
-          if(!apiKey){ alert('Vui lòng nhập API Key.'); return; }
-          await saveAiProvider(id, { label: label||model, model, apiKey });
-          alert('Đã lưu cấu hình AI.');
-          renderAiRows();
-        };
-        row.querySelector('.ai-f-del').onclick = async ()=>{ await deleteAiProvider(id); renderAiRows(); };
-      });
-    }
-    loadAiProviders().then(renderAiRows);
-    document.getElementById('adm-ai-add-row').onclick = ()=>{
-      state.aiProviders = state.aiProviders||[];
-      state.aiProviders.push({ id:'p_'+uid(), label:'', model:'gemini-2.5-flash', apiKey:'' });
-      renderAiRows();
-    };
 
     // ---- Khu vực 3: Danh sách mã định danh của toàn bộ hệ thống ----
     function renderWardsList(){

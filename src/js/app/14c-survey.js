@@ -2539,8 +2539,6 @@ ${AI_DRAFT_REMINDER_RULE}`;
       if(busy) return;
       if(pendingAttachments.length){ messages.push({ role:'user', text:'', attachments: pendingAttachments }); pendingAttachments = []; }
       const binary = messages.filter(m=> m.role==='user').flatMap(m=> m.attachments||[]).filter(a=> a.base64);
-      const prov = (typeof getActiveAiProvider==='function')? getActiveAiProvider() : null;
-      if(binary.some(a=> a.mimeType==='application/pdf') && prov && aiVendorOf(prov)!=='gemini'){ alert('Model AI đang chọn không đọc được tệp PDF. Đồng chí đổi sang model Gemini, hoặc dùng tệp Word/ảnh chụp.'); render(); return; }
       busy = true;
       const stream = { role:'ai', text:'', streaming:true };
       messages.push(stream); render();
@@ -2555,7 +2553,7 @@ ${AI_DRAFT_REMINDER_RULE}`;
         });
         aiMessages.push({ role:'user', text:`[Hồ sơ đang soạn HIỆN TẠI${resultIsEmpty()? ' (đang RỖNG)' : ' (có thể người dùng đã tự sửa)'}]:\n${JSON.stringify(surveyAiCompact(latest))}` });
         aiMessages.push({ role:'assistant', text:'Đã ghi nhận Hồ sơ đang soạn hiện tại, tôi sẽ dựa vào đó để cập nhật.' });
-        const result = await callAIWithFallback(aiMessages, binary.length? { attachments: binary.map(a=>({ name:a.name, mimeType:a.mimeType, base64:a.base64 })) } : {}, (partial)=>{
+        const result = await callAI(aiMessages, { tinhNang:'khao_sat_soan', attachments: binary.map(a=>({ name:a.name, mimeType:a.mimeType, base64:a.base64 })) }, (partial)=>{
           stream.text = partial;
           const b = document.getElementById('sfai-streaming-bubble');
           if(b){ b.innerHTML = partial? renderMarkdownLite(partial) : waveTextHtml('Chàng đang suy nghĩ…'); const th = wrap.querySelector('#sfai-thread'); if(th) th.scrollTop = th.scrollHeight; }
@@ -2572,7 +2570,7 @@ ${AI_DRAFT_REMINDER_RULE}`;
       }catch(err){
         messages.pop();
         console.error('[Khảo sát] Lỗi AI soạn biểu mẫu:', err);
-        messages.push({ role:'ai', text:`Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message? err.message : err}. Đồng chí thử lại nhé.` });
+        messages.push({ role:'ai', text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message? err.message : err}. Đồng chí thử lại nhé.`) });
       }
       busy = false; render();
     }
@@ -2661,10 +2659,10 @@ TUYỆT ĐỐI không bịa số liệu: chỉ dùng số liệu được cung c
       if(question) convo.push({ role:'user', text: question });
       const t = { q: question||'', a:'', streaming:true }; turns.push(t); render();
       try{
-        const res = await callAIWithFallback(convo.slice(), {}, (partial)=>{ t.a = partial; const b = document.getElementById('sas-stream'); if(b){ b.innerHTML = surveyMd(partial); const body = wrap.querySelector('#sas-body'); if(body) body.scrollTop = body.scrollHeight; } });
+        const res = await callAI(convo.slice(), { tinhNang:'khao_sat_tom_tat' }, (partial)=>{ t.a = partial; const b = document.getElementById('sas-stream'); if(b){ b.innerHTML = surveyMd(partial); const body = wrap.querySelector('#sas-body'); if(body) body.scrollTop = body.scrollHeight; } });
         t.a = res.text || '(AI không trả lời)';
         convo.push({ role:'assistant', text: t.a });
-      }catch(e){ console.error('[Khảo sát] AI tóm tắt lỗi:', e); t.a = `Xin lỗi, có lỗi khi gọi AI: ${e && e.message? e.message : e}. Đồng chí bấm "↻ Viết lại" để thử lại.`; if(question) convo.pop(); }
+      }catch(e){ console.error('[Khảo sát] AI tóm tắt lỗi:', e); t.a = e && e.aiThanThien ? `${e.message} Đồng chí bấm "↻ Viết lại" để thử lại.` : `Xin lỗi, có lỗi khi gọi AI: ${e && e.message? e.message : e}. Đồng chí bấm "↻ Viết lại" để thử lại.`; if(question) convo.pop(); }
       t.streaming = false; busy = false; render();
     }
     ask(null);

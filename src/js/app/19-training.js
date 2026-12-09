@@ -28,7 +28,7 @@
   const TN_MAT_MAX_CHARS = 60000, TN_TOTAL_MAX_CHARS = 150000;
   const TN_MAX_LESSONS = 12, TN_MAX_QUIZ = 40;
   const TN_ID_RE = /^[A-Za-z0-9_-]{6,128}$/;
-  const TN_HISTORY_TURNS = 30;
+  const TN_HISTORY_TURNS = 16;
   const TN_CALLS = ['Bác','Chú','Cô','Anh','Chị','Ông','Bà','Em','Bạn','Đồng chí'];
   const TN_LEVELS = { moi:'Mới làm quen', coban:'Đã biết cơ bản', kha:'Đã nắm khá' };
 
@@ -275,27 +275,20 @@
   }
 
   // =====================================================================
-  // GỌI AI — dùng chung cấu hình "CÀI ĐẶT ADMIN → Cấu hình AI". Khác callAIWithFallback ở chỗ hàm này
-  // NÉM LỖI khi mọi tầng đều hỏng (để không lưu nhầm câu xin lỗi thành giáo án/câu trả lời), và cho chọn
-  // ưu tiên tốc độ (Flash trước — trò chuyện với học viên) hay chất lượng (Pro trước — soạn giáo án).
+  // GỌI AI — đi qua máy chủ AI chung (callAI). Hàm này NÉM LỖI khi AI hỏng (để không lưu nhầm câu xin
+  // lỗi thành giáo án/câu trả lời). opts.quality: việc cần chất lượng (soạn giáo án, ra đề, OCR) —
+  // cho AI nghĩ kỹ hơn một chút. opts.tinhNang: tên tính năng để thống kê mức dùng.
   // =====================================================================
   async function tnCallAI(messages, opts, onDelta){
     opts = opts || {};
-    if(!state.aiProviders || !state.aiProviders.length) await loadAiProviders();
-    const ps = (state.aiProviders || []).filter(p=> p && p.apiKey);
-    const gem = ps.find(p=> aiVendorOf(p)==='gemini');
-    const tries = [];
-    if(gem) (opts.quality ? ['gemini-pro-latest','gemini-flash-latest'] : ['gemini-flash-latest','gemini-pro-latest'])
-      .forEach(model=> tries.push(()=> callGeminiOnce(gem, model, messages, opts, onDelta)));
-    // Hãng khác chỉ đọc được ẢNH đính kèm (không đọc PDF) — vẫn để làm tầng cứu nguy cho phần chữ.
-    ps.filter(p=> aiVendorOf(p)!=='gemini').forEach(p=> tries.push(()=> aiVendorOf(p)==='anthropic' ? callAnthropicOnce(p, messages, opts, onDelta) : callOpenAIOnce(p, messages, opts, onDelta)));
-    if(!tries.length) throw new Error('Hệ thống chưa được cấu hình AI (Admin cần thêm API Key tại "CÀI ĐẶT ADMIN → Cấu hình AI").');
-    let last = null;
-    for(const t of tries){
-      try{ return await t(); }
-      catch(e){ if(e && e.name==='AbortError') throw e; last = e; console.warn('[Tập huấn] Tầng AI lỗi, thử tầng kế tiếp:', e); if(onDelta) onDelta(''); }
-    }
-    throw last || new Error('AI không phản hồi.');
+    return await callAI(messages, {
+      tinhNang: opts.tinhNang || 'tap_huan',
+      system: opts.systemPromptOverride,
+      attachments: opts.attachments,
+      signal: opts.signal,
+      suyNghi: opts.quality ? 'thap' : 'tat',
+      gioiHanLichSu: opts.gioiHanLichSu,
+    }, onDelta);
   }
   function tnParseJson(text){
     let s = String(text||'').trim().replace(/^```(?:json)?/i,'').replace(/```$/,'').trim();
@@ -374,7 +367,7 @@
 - Bảng biểu: chép thành từng dòng "cột: giá trị". Hình vẽ/sơ đồ có ý nghĩa: mô tả ngắn trong ngoặc vuông.
 - Không tóm tắt, không bình luận, không thêm chữ nào ngoài nội dung tệp.`;
     const mimeType = tnExt(file.name)==='pdf' ? 'application/pdf' : (file.type || 'image/jpeg');
-    const r = await tnCallAI([{ role:'user', text: prompt }], { attachments:[{ mimeType, base64: await fileToBase64(file) }], signal, quality:true,
+    const r = await tnCallAI([{ role:'user', text: prompt }], { tinhNang:'tap_huan_ocr', attachments:[{ name:file.name, mimeType, base64: await fileToBase64(file) }], signal, quality:true,
       systemPromptOverride:'Bạn là công cụ chép chữ (OCR) chính xác cho tài liệu tiếng Việt.' }, null);
     return r.text;
   }
@@ -575,7 +568,7 @@ CHỈ trả về đúng MỘT khối JSON hợp lệ, không thêm chữ nào kh
 ${tnMaterialsBlock(c)}`;
     tnSetBusy('🧠 AI đang đọc kỹ tài liệu và soạn giáo án, câu hỏi kiểm tra… (thường mất 20–60 giây)');
     try{
-      const r = await tnCallAI([{ role:'user', text: prompt }], { quality:true, systemPromptOverride:'Bạn là chuyên gia thiết kế bài giảng tập huấn cho cán bộ, hội viên Hội Nông dân Việt Nam. Bạn luôn trả lời bằng JSON hợp lệ khi được yêu cầu.' }, null);
+      const r = await tnCallAI([{ role:'user', text: prompt }], { tinhNang:'tap_huan_soan_bai', quality:true, systemPromptOverride:'Bạn là chuyên gia thiết kế bài giảng tập huấn cho cán bộ, hội viên Hội Nông dân Việt Nam. Bạn luôn trả lời bằng JSON hợp lệ khi được yêu cầu.' }, null);
       const j = tnParseJson(r.text);
       if(!j || !Array.isArray(j.lessons) || !j.lessons.length) throw new Error('AI trả về không đúng định dạng giáo án. Đồng chí bấm soạn lại thử nhé.');
       const lessons = j.lessons.slice(0, TN_MAX_LESSONS).map(l=> ({ id: tnItemId('l'), title: String(l.title||'Phần học').trim().slice(0,120), goal: String(l.goal||'').trim().slice(0,400),
@@ -608,7 +601,7 @@ ${quiz.map(q=> '- '+q.q).join('\n') || '(chưa có)'}
 ${tnMaterialsBlock(c)}`;
     tnSetBusy('🧠 AI đang soạn thêm câu hỏi…');
     try{
-      const r = await tnCallAI([{ role:'user', text: prompt }], { quality:true, systemPromptOverride:'Bạn là chuyên gia ra đề kiểm tra cho các lớp tập huấn Hội Nông dân Việt Nam. Chỉ dùng thông tin trong tài liệu được cung cấp.' }, null);
+      const r = await tnCallAI([{ role:'user', text: prompt }], { tinhNang:'tap_huan_ra_de', quality:true, systemPromptOverride:'Bạn là chuyên gia ra đề kiểm tra cho các lớp tập huấn Hội Nông dân Việt Nam. Chỉ dùng thông tin trong tài liệu được cung cấp.' }, null);
       const j = tnParseJson(r.text);
       const add = (j && Array.isArray(j.quiz) ? j.quiz : []).map(q=> tnNormQuizItem(q, lessons)).filter(Boolean).slice(0, n);
       if(!add.length) throw new Error('AI chưa trả về câu hỏi hợp lệ, đồng chí thử lại nhé.');
@@ -1402,7 +1395,7 @@ Hãy viết cho cán bộ Hội (gọi là "đồng chí") một bản tổng h�
 Dùng gạch đầu dòng, không dùng bảng.`;
     tnSetBusy('🧠 AI đang tổng hợp chỗ học viên hay vướng…');
     try{
-      const r = await tnCallAI([{ role:'user', text: prompt }], { quality:true, systemPromptOverride:'Bạn là chuyên gia đào tạo, hỗ trợ cán bộ Hội Nông dân Việt Nam cải thiện bài tập huấn. Luôn gọi người dùng là "đồng chí".' }, null);
+      const r = await tnCallAI([{ role:'user', text: prompt }], { tinhNang:'tap_huan_gop_y', quality:true, systemPromptOverride:'Bạn là chuyên gia đào tạo, hỗ trợ cán bộ Hội Nông dân Việt Nam cải thiện bài tập huấn. Luôn gọi người dùng là "đồng chí".' }, null);
       if(await tnUpdate(c.id, { insight:{ text: r.text.slice(0, 4000), at: new Date().toISOString(), n: struggles.length } })) showToast('AI đã tổng hợp xong.');
     }catch(e){ alert('Chưa tổng hợp được: ' + (e && e.message || e)); }
     finally{ tnSetBusy(''); }
@@ -1716,7 +1709,7 @@ ${tnMaterialsBlock(c)}`;
       L.msgs.push(ai);
       let lastPaint = 0;
       try{
-        const r = await tnCallAI(apiMsgs, { signal: abort.signal, systemPromptOverride: tnTutorSystem(course, L) }, partial=>{
+        const r = await tnCallAI(apiMsgs, { tinhNang:'tap_huan_tro_giang', signal: abort.signal, systemPromptOverride: tnTutorSystem(course, L) }, partial=>{
           ai.text = partial;
           const now = Date.now(); if(now - lastPaint < 60) return; lastPaint = now;
           const bubs = container.querySelectorAll('.tnp-msg.ai .tnp-bub');
@@ -1728,7 +1721,15 @@ ${tnMaterialsBlock(c)}`;
         L.turns = (L.turns||0) + 1;
       }catch(e){
         if(e && e.name==='AbortError'){ if(!ai.text) L.msgs.pop(); else ai.text += '\n\n_(đã dừng)_'; }
-        else { console.error('[Tập huấn] AI lỗi:', e); L.msgs.pop(); L.msgs.push({ role:'assistant', text:'Xin lỗi, trợ giảng đang bận hoặc mạng chập chờn. Mình bấm gửi lại sau ít giây nhé.', at:new Date().toISOString(), error:true }); }
+        else {
+          console.error('[Tập huấn] AI lỗi:', e);
+          L.msgs.pop();
+          // Trang học viên không đăng nhập: trợ giảng AI tạm khoá cho tới khi có cơ chế riêng an toàn cho học viên.
+          const loiText = (e && e.ma==='CAN_DANG_NHAP') ? 'Trợ giảng AI đang được nâng cấp nên tạm thời chưa trò chuyện được. Mình vẫn đọc tài liệu và làm bài kiểm tra bình thường nhé.'
+            : (e && e.aiThanThien) ? e.message
+            : 'Xin lỗi, trợ giảng đang bận hoặc mạng chập chờn. Mình bấm gửi lại sau ít giây nhé.';
+          L.msgs.push({ role:'assistant', text: loiText, at:new Date().toISOString(), error:true });
+        }
       }finally{
         sending = false; abort = null;
         L.msgs = L.msgs.filter(m=> !(m.error && m!==L.msgs[L.msgs.length-1]));
