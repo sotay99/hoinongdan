@@ -17,6 +17,10 @@
   //
   // Đoạn chat hướng dẫn lưu chung với Chat AI (users/{email}/aiChats) kèm trường `module`, nên mở lại
   // tiếp được ở cả hai nơi. Mỗi lượt hỏi tính vào hạn mức AI (tinhNang 'huong_dan_module').
+  //
+  // Cùng khung này còn có chế độ "📊 Phân tích dữ liệu" (08d-phan-tich-du-lieu.js): đầu khung có 2 thẻ
+  // "💬 Hướng dẫn | 📊 Phân tích" (thẻ 📊 chỉ hiện ở module có trong PT_MODULE). Đoạn chat phân tích
+  // mang thêm `cheDo:'phan_tich'`; hd.cheDo cho biết khung đang ở chế độ nào.
   // =====================================================================
 
   // Module ĐÃ HOÀN THIỆN — có hướng dẫn bằng AI. Module khác bấm 💬 chỉ báo "sắp có".
@@ -40,13 +44,26 @@
   function hdModuleXong(id){ return Object.prototype.hasOwnProperty.call(HD_MODULE_XONG, id); }
 
   function hdTrangThai(){
-    if(!state.hd) state.hd = { mo:false, module:null, chatId:null, dangGui:false, abort:null, nac:'nua', veNac:null };
+    if(!state.hd) state.hd = { mo:false, module:null, cheDo:'huong_dan', chatId:null, dangGui:false, abort:null, nac:'nua', veNac:null };
     return state.hd;
   }
   function hdLaManRong(){ return window.innerWidth >= HD_NGUONG_RONG; }
   function hdChat(){
     const hd = hdTrangThai();
     return (state.aiChats || []).find(c=> c.id === hd.chatId) || null;
+  }
+  function hdCheDoCua(chat){ return chat && chat.cheDo === 'phan_tich' ? 'phan_tich' : 'huong_dan'; }
+  // Chọn đoạn chat cho (module, chế độ): đang mở đúng nó thì giữ; không thì lấy đoạn gần nhất; chưa có thì tạo mới.
+  function hdChonDoan(moduleId, cheDo){
+    const hd = hdTrangThai();
+    const dangCo = hdChat();
+    const giuNguyen = hd.mo && dangCo && dangCo.module === moduleId && hdCheDoCua(dangCo) === cheDo;
+    hd.module = moduleId;
+    hd.cheDo = cheDo;
+    if(giuNguyen) return;
+    const cu = (state.aiChats || []).find(c=> c.module === moduleId && hdCheDoCua(c) === cheDo);
+    if(cu) hd.chatId = cu.id;
+    else hdTaoDoanMoi(moduleId, cheDo);
   }
 
   // ---- Tài liệu hướng dẫn gắn với module (Huấn luyện AI) ----
@@ -93,7 +110,8 @@
     return `DANH SÁCH MODULE CỦA PHẦN MỀM (mở từ menu bên trái):
 - Đã hoàn thiện: ${Object.values(HD_MODULE_XONG).map(t=> `"${t}"`).join(', ')}.
 - Đang nâng cấp (chưa dùng được đầy đủ, chưa có hướng dẫn chi tiết): ${Object.values(HD_MODULE_DANG_LAM).map(t=> `"${t}"`).join(', ')}.
-Mỗi module đều có nút "💡 Tìm hiểu thêm về module này" ngay dưới tiêu đề; trong đó có lựa chọn "💬 Hướng dẫn sử dụng module … bằng cách chat với AI" để mở khung hướng dẫn ngay cạnh module.`;
+Mỗi module đều có nút "💡 Tìm hiểu thêm về module này" ngay dưới tiêu đề; trong đó có lựa chọn "💬 Hướng dẫn sử dụng module … bằng cách chat với AI" để mở khung hướng dẫn ngay cạnh module.
+${ptDanhSachModuleText()}`;
   }
 
   // Lời dặn hệ thống cho khung hướng dẫn. Không đổi giữa các lượt hỏi trong cùng module (để Gemini
@@ -271,20 +289,22 @@ Module đang mở: "${hdTenModule(moduleId) || moduleId}"`;
   }
 
   // ---- Mở / đóng ----
-  async function hdMoHuongDan(moduleId){
+  // cheDo: 'huong_dan' (💬 Hướng dẫn sử dụng) hoặc 'phan_tich' (📊 Đánh giá dữ liệu — 08d-phan-tich-du-lieu.js).
+  async function hdMoHuongDan(moduleId, cheDo){
+    cheDo = cheDo === 'phan_tich' ? 'phan_tich' : 'huong_dan';
     if(!hdModuleXong(moduleId)){
-      showBigToast('Hướng dẫn sử dụng bằng AI cho module này sắp có — sẽ mở khi module hoàn thiện.');
+      showBigToast(cheDo === 'phan_tich'
+        ? 'Đánh giá dữ liệu bằng AI cho module này đang nâng cấp — sẽ mở khi module hoàn thiện.'
+        : 'Hướng dẫn sử dụng bằng AI cho module này sắp có — sẽ mở khi module hoàn thiện.');
       return;
     }
+    if(cheDo === 'phan_tich' && !ptCoPhanTich(moduleId)){ showBigToast('Module này không có số liệu để phân tích.'); return; }
     if(!aiCoTheDung()){ showBigToast(AI_CAN_DANG_NHAP); return; }
     const hd = hdTrangThai();
     hdGanSuKienCuaSo();
     if(!state._hdDaTaiChat){ await loadAiChats(); state._hdDaTaiChat = true; }
-    // Mở lại đúng đoạn hướng dẫn gần nhất của module này; chưa có thì tạo mới.
-    const cu = hd.mo && hd.module === moduleId ? hdChat() : (state.aiChats || []).find(c=> c.module === moduleId);
-    if(cu) hd.chatId = cu.id;
-    else hdTaoDoanMoi(moduleId);
-    hd.module = moduleId;
+    // Mở lại đúng đoạn gần nhất của module + chế độ này; chưa có thì tạo mới.
+    hdChonDoan(moduleId, cheDo);
     hd.mo = true;
     hd.nac = 'nua';
     // Ẩn menu trái: màn rộng để chia đôi, màn hẹp để menu không đè lên module và tấm kéo.
@@ -292,9 +312,11 @@ Module đang mở: "${hdTenModule(moduleId) || moduleId}"`;
     hdVe();
     hdApDungBoCuc();
   }
-  function hdTaoDoanMoi(moduleId){
+  function hdTaoDoanMoi(moduleId, cheDo){
     const hd = hdTrangThai();
-    const chat = { id:'c_'+uid(), title:`📖 Hướng dẫn: ${hdTenModule(moduleId)}`, module: moduleId, messages:[], updatedAt:new Date().toISOString() };
+    const phanTich = (cheDo || hd.cheDo) === 'phan_tich';
+    const chat = { id:'c_'+uid(), title: phanTich ? `📊 Phân tích: ${hdTenModule(moduleId)}` : `📖 Hướng dẫn: ${hdTenModule(moduleId)}`, module: moduleId, messages:[], updatedAt:new Date().toISOString() };
+    if(phanTich) chat.cheDo = 'phan_tich';
     state.aiChats = state.aiChats || [];
     state.aiChats.unshift(chat);
     hd.chatId = chat.id;
@@ -316,7 +338,15 @@ Module đang mở: "${hdTenModule(moduleId) || moduleId}"`;
     const hd = hdTrangThai();
     if(!hd.mo || !moduleId || moduleId === hd.module) return;
     const ten = hdTenModule(moduleId);
-    if(!ten) return; // module không có trong danh sách (Admin, Hướng dẫn…) — giữ nguyên module cũ
+    if(!ten) return; // module không có trong danh sách (Admin…) — giữ nguyên module cũ
+    // Đang phân tích dữ liệu: dữ liệu module mới khác hẳn — chuyển sang đoạn phân tích của module mới
+    // (module đó không có phân tích thì về thẻ Hướng dẫn).
+    if(hd.cheDo === 'phan_tich'){
+      if(hd.dangGui) return;
+      hdChonDoan(moduleId, ptCoPhanTich(moduleId) && hdModuleXong(moduleId) ? 'phan_tich' : 'huong_dan');
+      hdVe();
+      return;
+    }
     hd.module = moduleId;
     const chat = hdChat();
     if(chat){
@@ -353,31 +383,41 @@ Module đang mở: "${hdTenModule(moduleId) || moduleId}"`;
     const chat = hdChat();
     const ten = hdTenModule(hd.module);
     const ds = chat ? chat.messages : [];
+    const phanTich = hd.cheDo === 'phan_tich';
+    const coPhanTich = ptCoPhanTich(hd.module) && hdModuleXong(hd.module);
+    const goiY = phanTich ? ptGoiY(hd.module) : HD_GOI_Y;
+    hd.goiYDangHien = goiY;
     const hopCu = document.getElementById('hd-msgs');
     const ganDay = hopCu ? (hopCu.scrollHeight - hopCu.scrollTop - hopCu.clientHeight < 80) : true;
     const viTriCu = hopCu ? hopCu.scrollTop : 0;
     const oNhap = document.getElementById('hd-input');
     const chuDangGo = oNhap ? oNhap.value : '';
-    const lichSu = (state.aiChats || []).filter(c=> c.module === hd.module);
+    const lichSu = (state.aiChats || []).filter(c=> c.module === hd.module && hdCheDoCua(c) === hd.cheDo);
     panel.innerHTML = `
       <div class="hd-keo" id="hd-keo" title="Kéo để đổi độ rộng"></div>
       <div class="hd-tay-cam" id="hd-tay-cam" role="button" tabindex="0" aria-label="Kéo lên/xuống để phóng to, thu nhỏ khung hướng dẫn"><span></span></div>
       <div class="hd-dau">
-        <div class="hd-tieu-de"><span class="hd-eyebrow">💬 Hướng dẫn sử dụng bằng AI</span><b>${escapeHtml(ten)}</b></div>
+        <div class="hd-tieu-de"><span class="hd-eyebrow">${phanTich ? '📊 Phân tích dữ liệu bằng AI' : '💬 Hướng dẫn sử dụng bằng AI'}</span><b>${escapeHtml(ten)}</b></div>
         <div class="hd-nut-dau">
-          ${lichSu.length > 1 ? `<select id="hd-lich-su" class="preview-allow" title="Các đoạn hướng dẫn trước của module này">${lichSu.map(c=> `<option value="${escapeHtml(c.id)}" ${c.id===hd.chatId?'selected':''}>${escapeHtml(new Date(c.updatedAt||Date.now()).toLocaleString('vi-VN', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }))}</option>`).join('')}</select>` : ''}
-          <button type="button" class="hd-nut preview-allow" id="hd-moi" title="Bắt đầu đoạn hướng dẫn mới">➕</button>
+          ${lichSu.length > 1 ? `<select id="hd-lich-su" class="preview-allow" title="${phanTich ? 'Các đoạn phân tích trước của module này' : 'Các đoạn hướng dẫn trước của module này'}">${lichSu.map(c=> `<option value="${escapeHtml(c.id)}" ${c.id===hd.chatId?'selected':''}>${escapeHtml(new Date(c.updatedAt||Date.now()).toLocaleString('vi-VN', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }))}</option>`).join('')}</select>` : ''}
+          <button type="button" class="hd-nut preview-allow" id="hd-moi" title="${phanTich ? 'Bắt đầu đoạn phân tích mới' : 'Bắt đầu đoạn hướng dẫn mới'}">➕</button>
           <button type="button" class="hd-nut hd-chi-hep preview-allow" id="hd-nac" title="Phóng to / thu nhỏ">${hd.nac==='day' ? '▾' : '▴'}</button>
-          <button type="button" class="hd-nut preview-allow" id="hd-dong" title="Đóng khung hướng dẫn">✕</button>
+          <button type="button" class="hd-nut preview-allow" id="hd-dong" title="Đóng khung">✕</button>
         </div>
       </div>
+      ${coPhanTich ? `<div class="hd-the" role="tablist">
+        <button type="button" role="tab" class="hd-the-nut preview-allow ${phanTich ? '' : 'on'}" data-hd-che-do="huong_dan" aria-selected="${!phanTich}">💬 Hướng dẫn</button>
+        <button type="button" role="tab" class="hd-the-nut preview-allow ${phanTich ? 'on' : ''}" data-hd-che-do="phan_tich" aria-selected="${phanTich}">📊 Phân tích dữ liệu</button>
+      </div>` : ''}
       <div class="hd-msgs ai-messages" id="hd-msgs">
-        <div class="ai-bubble-wrap assistant"><div class="ai-bubble assistant">Chào đồng chí! Chàng sẽ hướng dẫn đồng chí dùng module <b>"${escapeHtml(ten)}"</b>. Đồng chí cứ thao tác trên màn hình module, chỗ nào chưa rõ thì hỏi Chàng — Chàng nhìn được các nút đang hiện và có thể làm nút cần bấm nhấp nháy để đồng chí dễ tìm.</div></div>
+        <div class="ai-bubble-wrap assistant"><div class="ai-bubble assistant">${phanTich
+          ? `Chào đồng chí! Chàng sẽ cùng đồng chí phân tích dữ liệu của module <b>"${escapeHtml(ten)}"</b>. Mọi con số do phần mềm tính từ dữ liệu thật đồng chí đang xem, Chàng chỉ đọc và nhận xét — không sửa được gì. Đồng chí bấm một câu gợi ý bên dưới hoặc tự đặt câu hỏi nhé.`
+          : `Chào đồng chí! Chàng sẽ hướng dẫn đồng chí dùng module <b>"${escapeHtml(ten)}"</b>. Đồng chí cứ thao tác trên màn hình module, chỗ nào chưa rõ thì hỏi Chàng — Chàng nhìn được các nút đang hiện và có thể làm nút cần bấm nhấp nháy để đồng chí dễ tìm.`}</div></div>
         ${ds.map(hdTinNhanHtml).join('')}
       </div>
-      ${!ds.some(m=> m.role==='user') && !hd.dangGui ? `<div class="hd-goi-y">${HD_GOI_Y.map((t,i)=> `<button type="button" class="hd-goi-y-nut preview-allow" data-hd-goi-y="${i}">${escapeHtml(t)}</button>`).join('')}</div>` : ''}
+      ${!ds.some(m=> m.role==='user') && !hd.dangGui ? `<div class="hd-goi-y">${goiY.map((t,i)=> `<button type="button" class="hd-goi-y-nut preview-allow" data-hd-goi-y="${i}">${escapeHtml(t)}</button>`).join('')}</div>` : ''}
       <div class="hd-nhap">
-        <textarea id="hd-input" rows="1" placeholder="Hỏi Chàng cách dùng module này…" maxlength="2000"></textarea>
+        <textarea id="hd-input" rows="1" placeholder="${phanTich ? 'Hỏi Chàng về số liệu của module này…' : 'Hỏi Chàng cách dùng module này…'}" maxlength="2000"></textarea>
         ${hd.dangGui ? `<button type="button" class="hd-gui dung preview-allow" id="hd-dung" title="Dừng">■</button>` : `<button type="button" class="hd-gui preview-allow" id="hd-gui" title="Gửi">➤</button>`}
       </div>`;
     panel.dataset.nac = hdLaManRong() ? 'rong' : hd.nac;
@@ -396,10 +436,15 @@ Module đang mở: "${hdTenModule(moduleId) || moduleId}"`;
     const gui = document.getElementById('hd-gui'); if(gui) gui.onclick = ()=> hdGui(ta.value);
     const dung = document.getElementById('hd-dung'); if(dung) dung.onclick = ()=>{ if(hd.abort) hd.abort.abort(); };
     document.getElementById('hd-dong').onclick = hdDong;
-    document.getElementById('hd-moi').onclick = ()=>{ if(hd.dangGui) return; hdTaoDoanMoi(hd.module); hdVe(); };
+    document.getElementById('hd-moi').onclick = ()=>{ if(hd.dangGui) return; hdTaoDoanMoi(hd.module, hd.cheDo); hdVe(); };
+    panel.querySelectorAll('[data-hd-che-do]').forEach(b=> b.onclick = ()=>{
+      if(hd.dangGui || b.dataset.hdCheDo === hd.cheDo) return;
+      hdChonDoan(hd.module, b.dataset.hdCheDo);
+      hdVe();
+    });
     const ls = document.getElementById('hd-lich-su'); if(ls) ls.onchange = ()=>{ if(hd.dangGui) return; hd.chatId = ls.value; hdVe(); };
     document.getElementById('hd-nac').onclick = ()=> hdDoiNac(hd.nac === 'day' ? 'nua' : 'day');
-    panel.querySelectorAll('[data-hd-goi-y]').forEach(b=> b.onclick = ()=> hdGui(HD_GOI_Y[+b.dataset.hdGoiY]));
+    panel.querySelectorAll('[data-hd-goi-y]').forEach(b=> b.onclick = ()=> hdGui(goiY[+b.dataset.hdGoiY]));
     panel.querySelectorAll('[data-hd-chi]').forEach(b=> b.onclick = ()=>{
       const m = ds[+b.dataset.hdChi];
       if(m && m.chiTay && !hdChiTay(m.chiTay)) showToast('Nút này không còn trên màn hình.');
@@ -461,9 +506,10 @@ Module đang mở: "${hdTenModule(moduleId) || moduleId}"`;
     let chat = hdChat();
     if(!chat) chat = hdTaoDoanMoi(hd.module);
     const moduleId = hd.module;
+    const phanTich = hdCheDoCua(chat) === 'phan_tich';
     const nguCanh = hdNguCanhManHinh(moduleId);
     chat.messages.push({ role:'user', text, time:new Date().toISOString() });
-    if(chat.messages.filter(m=> m.role==='user').length === 1) chat.title = `📖 ${hdTenModule(moduleId)}: ${text.slice(0, 40)}`;
+    if(chat.messages.filter(m=> m.role==='user').length === 1) chat.title = `${phanTich ? '📊' : '📖'} ${hdTenModule(moduleId)}: ${text.replace(/^(📊|📖)\s*/u, '').slice(0, 40)}`;
     const traLoi = { role:'assistant', text:'', time:new Date().toISOString(), streaming:true };
     chat.messages.push(traLoi);
     chat.updatedAt = new Date().toISOString();
@@ -485,11 +531,20 @@ Module đang mở: "${hdTenModule(moduleId) || moduleId}"`;
       // Ngữ cảnh màn hình chỉ gắn vào câu hỏi MỚI NHẤT (không lưu vào lịch sử).
       const cuoi = lichSu[lichSu.length - 1];
       lichSu[lichSu.length - 1] = Object.assign({}, cuoi, { text: `${cuoi.text}\n\n${nguCanh}` });
-      const kq = await aiChayLuotTriThuc(lichSu, {
-        tinhNang:'huong_dan_module', system: await hdLoiDan(moduleId), signal: hd.abort.signal,
+      // Phân tích dữ liệu: dựng lại bộ dữ liệu ngay lúc hỏi (số liệu mới nhất) + công cụ tra số liệu.
+      let rieng = {};
+      if(phanTich){
+        { const bb = document.getElementById('hd-dang-tuon'); if(bb) bb.innerHTML = waveTextHtml('Chàng đang đọc số liệu của module…'); }
+        const bo = await ptBoDuLieu(moduleId);
+        dangDoc = 'số liệu của module';
+        const cauHoiGanDay = lichSu.filter(m=> m.role === 'user').slice(-2).map(m=> m.text || '').join('\n');
+        rieng = { tinhNang:'phan_tich_du_lieu', system: await ptLoiDan(moduleId, bo, cauHoiGanDay), congCuRieng: ptCongCu(bo), soVong: PT_SO_VONG };
+      }
+      const kq = await aiChayLuotTriThuc(lichSu, Object.assign({
+        tinhNang:'huong_dan_module', system: phanTich ? '' : await hdLoiDan(moduleId), signal: hd.abort.signal,
         onDangDoc: (t)=>{ dangDoc = t; const b = document.getElementById('hd-dang-tuon'); if(b && !hdBoThe(traLoi.text, true)){ b.classList.add('thinking'); b.innerHTML = waveTextHtml(`Chàng đang đọc: ${t}…`); } },
         onDelta: (p)=>{ traLoi.text = p; capNhatBong(hdBoThe(p, true)); },
-      });
+      }, rieng));
       const chi = hdLayTheChi(kq.text);
       traLoi.text = hdBoThe(kq.text, false) || 'Chàng chưa nghĩ ra câu trả lời, đồng chí hỏi lại giúp nhé.';
       if(chi) traLoi.chiTay = chi;

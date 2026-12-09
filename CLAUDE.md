@@ -52,6 +52,11 @@ Riêng "Nguồn vay": giá trị LƯU trong Firebase vẫn là chuỗi gốc
   thêm vào `HD_MODULE_XONG` (chuyển khỏi `HD_MODULE_DANG_LAM`) — chỉ module trong
   `HD_MODULE_XONG` mới mở được khung hướng dẫn, còn lại báo "sắp có". Tài liệu hướng dẫn do
   Admin gắn "🎯 Module" trong Huấn luyện AI (trường `huongDanModule`, kế thừa theo thư mục).
+- Phân tích dữ liệu từng module bằng AI ("📊 Đánh giá tổng quan về dữ liệu…"): `08d-phan-tich-du-lieu.js`, dùng
+  chung khung chat của 08c (thẻ "💬 Hướng dẫn | 📊 Phân tích dữ liệu"). Chỉ module trong `PT_MODULE` mới có; module
+  đã xong mà không có trong đó thì ẩn lựa chọn 📊. MỌI CON SỐ DO CODE TÍNH (số liệu tóm tắt + công cụ
+  `thong_ke_du_lieu`/`liet_ke_du_lieu` chạy trong trình duyệt) — AI chỉ đọc. Không đưa CCCD, số điện thoại, số tài
+  khoản, địa chỉ cụ thể vào bảng dữ liệu. Chat AI chính KHÔNG đọc dữ liệu module — chỉ đường sang nút 📊.
 
 ## Trước khi đẩy code
 

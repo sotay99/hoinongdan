@@ -495,7 +495,11 @@ ${fileGenerationTrainingText()}`;
       const cauHoiCuoi = lichSu.filter(m=> m.role==='user').slice(-2).map(m=> m.text||'').join('\n');
       let sysPrompt = await buildAiSystemPrompt(cauHoiCuoi, !state.aiWebSearchOn);
       // Đoạn chat mở từ khung "Hướng dẫn sử dụng bằng AI" — tiếp tục hướng dẫn đúng module đó.
-      if(chat.module && hdTenModule(chat.module)) sysPrompt += `\n\nĐOẠN CHAT NÀY bắt đầu từ khung hướng dẫn sử dụng module "${hdTenModule(chat.module)}" — tiếp tục hướng dẫn module đó khi đồng chí hỏi (tài liệu hướng dẫn của module có ghi "hướng dẫn module" trong MỤC LỤC).`;
+      if(chat.module && hdTenModule(chat.module)){
+        sysPrompt += chat.cheDo === 'phan_tich'
+          ? `\n\nĐOẠN CHAT NÀY bắt đầu từ khung "📊 Phân tích dữ liệu" của module "${hdTenModule(chat.module)}". Ở Chat AI chính Chàng KHÔNG đọc được dữ liệu nữa: trả lời được dựa trên những gì đã nói ở trên, còn cần số liệu mới thì mời đồng chí mở lại module "${hdTenModule(chat.module)}" → "💡 Tìm hiểu thêm về module này" → "📊 Đánh giá tổng quan về dữ liệu…".`
+          : `\n\nĐOẠN CHAT NÀY bắt đầu từ khung hướng dẫn sử dụng module "${hdTenModule(chat.module)}" — tiếp tục hướng dẫn module đó khi đồng chí hỏi (tài liệu hướng dẫn của module có ghi "hướng dẫn module" trong MỤC LỤC).`;
+      }
       let dangDoc = '';
       const result = await aiChayLuotTriThuc(lichSu, {
         tinhNang:'chat', system: sysPrompt, attachments: attachmentsForApi||[], webSearch: state.aiWebSearchOn,
@@ -823,7 +827,7 @@ ${fileGenerationTrainingText()}`;
         <div class="ai-hist-list">
           ${state.aiChats.length? state.aiChats.map(c=>`
             <div class="ai-hist-item ${c.id===state.aiActiveChatId?'active':''}" data-ai-hist="${c.id}">
-              <span class="ai-hist-title">${c.module && hdTenModule(c.module) && !String(c.title||'').startsWith('📖')? '📖 ' : ''}${escapeHtml(c.title||'Đoạn chat mới')}</span>
+              <span class="ai-hist-title">${c.module && hdTenModule(c.module) && !/^(📖|📊)/u.test(String(c.title||''))? (c.cheDo==='phan_tich' ? '📊 ' : '📖 ') : ''}${escapeHtml(c.title||'Đoạn chat mới')}</span>
               <button class="ai-hist-del" data-ai-hist-rename="${c.id}" title="Đổi tên đoạn chat">✏️</button>
               <button class="ai-hist-del" data-ai-hist-del="${c.id}" title="Xoá đoạn chat">🗑️</button>
             </div>`).join('') : '<div class="sub" style="color:rgba(255,255,255,.6); padding:6px 10px;">Chưa có đoạn chat nào.</div>'}

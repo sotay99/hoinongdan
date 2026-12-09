@@ -1050,12 +1050,22 @@
     }
     const closeBtn = box.querySelector('[data-learn-close]');
     if(closeBtn) closeBtn.onclick = (e)=>{ e.stopPropagation(); closeModuleLearnMenu(); };
+    // "📊 Đánh giá tổng quan về dữ liệu…" chỉ có ở vài module cần phân tích số liệu (PT_MODULE,
+    // 08d-phan-tich-du-lieu.js). Module đã hoàn thiện mà không cần thì ẩn hẳn lựa chọn này; module
+    // đang nâng cấp vẫn hiện, bấm vào báo "đang nâng cấp".
+    const moduleId = introKey || state.activeTab;
+    if(hdModuleXong(moduleId) && !ptCoPhanTich(moduleId)){
+      const opt = box.querySelector('[data-learn-opt="overview"]');
+      if(opt) opt.remove();
+    }
     box.querySelectorAll('[data-learn-opt]').forEach(opt=> opt.onclick = (e)=>{
       e.stopPropagation();
       closeModuleLearnMenu();
       const key = opt.dataset.learnOpt;
-      // "💬 Hướng dẫn sử dụng module … bằng cách chat với AI" — 08c-huong-dan-module.js
-      if(key==='guide'){ hdMoHuongDan(introKey || state.activeTab); return; }
+      // "💬 Hướng dẫn sử dụng module … bằng cách chat với AI" và "📊 Đánh giá tổng quan về dữ liệu…"
+      // dùng chung một khung chat (08c-huong-dan-module.js), khác chế độ.
+      if(key==='guide'){ hdMoHuongDan(moduleId); return; }
+      if(key==='overview'){ hdMoHuongDan(moduleId, 'phan_tich'); return; }
       const cfg = key==='intro' ? MODULE_INTRO_CONTENT[introKey || state.activeTab] : null;
       if(cfg) openModuleIntroModal(cfg);
       else showBigToast('Tính năng này đang được thiết kế, sẽ sớm ra mắt.');
