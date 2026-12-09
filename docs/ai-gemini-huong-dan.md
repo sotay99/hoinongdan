@@ -205,10 +205,17 @@ bấm "xem thử" vẫn đi đường `aiGemini` nên cần đăng nhập.
    tạo. Chép **khoá trang (key ID)** — đây là khoá CÔNG KHAI, gửi Claude được.
 2. Firebase Console → **App Check** → **Apps** → chọn web app → **reCAPTCHA
    Enterprise** → dán khoá ở bước 1 → **Save**. CHƯA bấm "Enforce".
-3. Gửi Claude khoá trang. Claude điền vào `AI_APP_CHECK_SITE_KEY` trong
-   `src/js/app/08-ai-services.js`. Sau khi chạy ổn vài ngày, Claude bật
-   `TRO_GIANG.batBuocAppCheck = true` trong `functions/ai-gemini.js` — từ đó gọi
-   không có App Check sẽ bị từ chối.
+3. ĐÃ LÀM: khoá trang đã gắn vào `AI_APP_CHECK_SITE_KEY` trong
+   `src/js/app/08-ai-services.js` (tên miền đã khai: `hoinongdan.sotay.org`,
+   `congtachoinongdan.web.app`, `congtachoinongdan.firebaseapp.com`).
+4. Theo dõi: Cloud Run → dịch vụ `aitrogiang` → **Nhật ký**. Mỗi lượt có dòng
+   `[aiTroGiang] ... appCheck=hop_le|khong_co|sai ...`. Khi chưa bắt buộc, `khong_co`
+   và `sai` vẫn được cho qua (chỉ ghi nhật ký).
+5. Sau vài ngày, nếu học viên thật đều `appCheck=hop_le` → bật
+   `TRO_GIANG.batBuocAppCheck = true` trong `functions/ai-gemini.js`. Từ đó gọi
+   thiếu/sai App Check bị từ chối. Bản xem trước (`*--*.web.app`) không nằm trong
+   danh sách tên miền nên lúc đó trợ giảng trên bản xem trước sẽ không chạy — bình thường.
+6. KHÔNG bấm "Enforce" trong trang App Check của Firebase Console (sẽ chặn cả app).
 
 ---
 
