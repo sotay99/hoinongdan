@@ -782,16 +782,22 @@ function layIp(req) {
   return require("crypto").createHash("sha256").update("tro-giang|" + ip).digest("hex").slice(0, 32);
 }
 
+// Trả về "hop_le" | "khong_co" | "sai" để ghi nhật ký. Khi CHƯA bắt buộc: thiếu hoặc sai vẫn cho qua
+// (chỉ ghi nhật ký) — giai đoạn theo dõi xem mọi học viên thật có gửi App Check hợp lệ không, trước khi
+// bật TRO_GIANG.batBuocAppCheck.
 async function kiemTraAppCheck(req) {
   const token = req.get("x-firebase-appcheck");
   if (!token) {
     if (TRO_GIANG.batBuocAppCheck) throw new LoiCoMa(401, "THIEU_APP_CHECK", "Trang học chưa được xác thực. Vui lòng tải lại trang rồi thử lại.");
-    return;
+    return "khong_co";
   }
   try {
     await admin.appCheck().verifyToken(token);
+    return "hop_le";
   } catch (e) {
-    throw new LoiCoMa(401, "APP_CHECK_SAI", "Trang học chưa được xác thực. Vui lòng tải lại trang rồi thử lại.");
+    if (TRO_GIANG.batBuocAppCheck) throw new LoiCoMa(401, "APP_CHECK_SAI", "Trang học chưa được xác thực. Vui lòng tải lại trang rồi thử lại.");
+    console.warn("[aiTroGiang] App Check không hợp lệ (chưa bắt buộc nên vẫn cho qua):", e && e.message);
+    return "sai";
   }
 }
 
@@ -831,7 +837,7 @@ async function xuLyTroGiang(req, res) {
   const ghi = (obj) => { res.write(JSON.stringify(obj) + "\n"); };
 
   try {
-    await kiemTraAppCheck(req);
+    const appCheck = await kiemTraAppCheck(req);
     const yc = kiemTraTroGiang(req.body);
 
     const snap = await admin.database().ref(`trainings/${yc.maKhoa}`).once("value");
@@ -892,7 +898,7 @@ async function xuLyTroGiang(req, res) {
         docHv.set(congDon, { merge: true }),
         docIp.set(congDon, { merge: true }),
       ]).catch((e) => console.error("[aiTroGiang] Không ghi được bộ đếm:", e));
-      console.log(`[aiTroGiang] ${yc.maKhoa}/${yc.maHocVien} gửi=${usage.tokenGuiLen} cache=${usage.tokenDaCache} trả=${usage.tokenTraVe} usd=${usd.toFixed(5)}`);
+      console.log(`[aiTroGiang] ${yc.maKhoa}/${yc.maHocVien} appCheck=${appCheck} gửi=${usage.tokenGuiLen} cache=${usage.tokenDaCache} trả=${usage.tokenTraVe} usd=${usd.toFixed(5)}`);
     }
 
     if (!kq.text.trim()) throw new LoiCoMa(502, "AI_KHONG_TRA_LOI", "Trợ giảng chưa nghĩ ra câu trả lời. Mình gửi lại nhé.");

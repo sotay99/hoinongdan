@@ -433,9 +433,9 @@ ${fileGenerationTrainingText()}`;
   // Trình duyệt KHÔNG gửi lời dặn hệ thống: máy chủ tự đọc bài tập huấn và tự dựng. Chỉ gửi mã bài,
   // mã học viên, vài thông tin xưng hô/tiến độ và các lượt trò chuyện bằng chữ.
   const AI_TRO_GIANG_URL = 'https://asia-southeast1-congtachoinongdan.cloudfunctions.net/aiTroGiang';
-  // App Check (chống gọi máy chủ trợ giảng từ ngoài trang học): điền khoá trang (site key) reCAPTCHA
-  // Enterprise vào đây sau khi bật App Check — xem docs/ai-gemini-huong-dan.md. Để trống = chưa dùng.
-  const AI_APP_CHECK_SITE_KEY = '';
+  // App Check (chống gọi máy chủ trợ giảng từ ngoài trang học): khoá trang (site key) reCAPTCHA
+  // Enterprise — khoá CÔNG KHAI, được phép nằm trong mã. Xem docs/ai-gemini-huong-dan.md.
+  const AI_APP_CHECK_SITE_KEY = '6LfNMUMuAAAAAKGCFKABWmUe08ZZpF_BnGWOKzRu';
   let aiAppCheckDaBat = false;
   async function aiLayTokenAppCheck(){
     if(!AI_APP_CHECK_SITE_KEY || typeof firebase==='undefined') return '';
@@ -453,7 +453,8 @@ ${fileGenerationTrainingText()}`;
         firebase.appCheck().activate(new firebase.appCheck.ReCaptchaEnterpriseProvider(AI_APP_CHECK_SITE_KEY), true);
         aiAppCheckDaBat = true;
       }
-      const r = await firebase.appCheck().getToken(false);
+      // Tối đa 4 giây: tên miền lạ (bản xem trước) hoặc mạng chậm thì bỏ qua, không bắt học viên chờ.
+      const r = await Promise.race([firebase.appCheck().getToken(false), new Promise(ok=> setTimeout(()=> ok(null), 4000))]);
       return (r && r.token) || '';
     }catch(e){ console.warn('[Trợ giảng] Không lấy được mã App Check:', e); return ''; }
   }
