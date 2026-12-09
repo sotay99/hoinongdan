@@ -1,7 +1,8 @@
-# Máy chủ AI `aiGemini` — hướng dẫn chuẩn bị (Giai đoạn 0) và thử (Giai đoạn 1)
+# Máy chủ AI `aiGemini` / `aiTroGiang` — hướng dẫn chuẩn bị, thử và dọn dẹp
 
 ```
 Trình duyệt (app)  ──(đăng nhập Google)──>  aiGemini trên Cloud Run (giữ khoá)  ──>  Gemini
+Trang học viên     ──(không đăng nhập)───>  aiTroGiang (máy chủ tự dựng lời dặn) ──>  Gemini
 ```
 
 - Khoá Gemini CHỈ nằm ở **Secret Manager** (bí mật tên `GEMINI_API_KEY`). Không
@@ -159,16 +160,73 @@ thử có đăng nhập thật (gọi được Gemini) làm ở Giai đoạn 2, 
 
 ---
 
-## Hạn mức hiện tại (sửa ở `CAU_HINH` đầu tệp `functions/ai-gemini.js`)
+## Hạn mức
+
+Admin tối cao sửa ngay trên app: **Cài đặt Admin → khung 🤖 AI → Hạn mức và mức
+dùng AI → ⚙️ Hạn mức hiện tại**. Lưu ở Firestore `ai_cau_hinh/han_muc`, có hiệu lực
+trong khoảng 1 phút. Mỗi số bị kẹp trong khoảng an toàn (`HAN_MUC_KHOANG` trong
+`functions/ai-gemini.js`), gõ nhầm số quá lớn máy chủ tự hạ xuống. Mặc định:
 
 | Hạn mức | Giá trị |
 |---|---|
 | Mỗi người đã đăng nhập / ngày | 80 lượt, 500.000 token gửi lên, 50.000 token trả về |
 | Cầu dao tổng cả hệ thống / ngày | 2 USD (tính theo giá ước tính, cố ý lấy mức cao) |
+| Cầu dao riêng trợ giảng học viên / ngày | 0,3 USD |
+| Trợ giảng: mỗi học viên / mỗi địa chỉ IP / mỗi bài | 60 / 150 / 800 lượt mỗi ngày (sửa ở `TRO_GIANG`) |
 | Model | `gemini-flash-latest`, tắt "suy nghĩ" mặc định |
 
-Ngày tính theo giờ Việt Nam. Giai đoạn 2 sẽ thêm màn hình "Hạn mức và mức dùng AI"
-trong Cài đặt Admin để sửa ngay trên app.
+Ngày tính theo giờ Việt Nam. Bộ đếm: `ai_usage_days/{ngày}/users/{uid}` (người đăng
+nhập) và `ai_tro_giang_days/{ngày}/{khoa|hoc_vien|ip}` (học viên; IP chỉ lưu dạng
+băm). Chỉ máy chủ đọc/ghi.
+
+---
+
+## GIAI ĐOẠN 4 — Trợ giảng cho học viên tập huấn (ngoại lệ hẹp)
+
+Học viên vào `/taphuan/<mã>` không cần đăng nhập. Trình duyệt chỉ gửi mã bài, mã
+học viên, thông tin xưng hô/tiến độ và các lượt chat bằng chữ tới `aiTroGiang`.
+Máy chủ tự đọc bài trong `trainings/<mã>`, tự dựng lời dặn trợ giảng, và từ chối
+nếu bài đã đóng/hết hạn/chưa soạn xong. Bài mẫu (chỉ có trong mã app) và cán bộ
+bấm "xem thử" vẫn đi đường `aiGemini` nên cần đăng nhập.
+
+### Thử sau khi gộp
+
+1. Mở `https://asia-southeast1-congtachoinongdan.cloudfunctions.net/aiTroGiang` →
+   thấy `{"ma":"CHI_NHAN_POST", ...}`.
+2. Mở link học viên của một bài đang mở bằng trình duyệt ẩn danh (không đăng nhập)
+   → trò chuyện được với trợ giảng.
+3. Đóng liên kết bài đó trong app → học viên gửi tin nhắn thì thấy "Lớp tập huấn
+   này hiện không mở, trợ giảng AI tạm nghỉ."
+
+### Bật App Check (tuỳ chọn, chống gọi máy chủ trợ giảng từ ngoài trang học)
+
+1. Google Cloud Console → **Security → reCAPTCHA** → **Create key**: loại
+   **Website**, tên miền `hoinongdan.sotay.org`, tắt "Use checkbox challenge" →
+   tạo. Chép **khoá trang (key ID)** — đây là khoá CÔNG KHAI, gửi Claude được.
+2. Firebase Console → **App Check** → **Apps** → chọn web app → **reCAPTCHA
+   Enterprise** → dán khoá ở bước 1 → **Save**. CHƯA bấm "Enforce".
+3. Gửi Claude khoá trang. Claude điền vào `AI_APP_CHECK_SITE_KEY` trong
+   `src/js/app/08-ai-services.js`. Sau khi chạy ổn vài ngày, Claude bật
+   `TRO_GIANG.batBuocAppCheck = true` trong `functions/ai-gemini.js` — từ đó gọi
+   không có App Check sẽ bị từ chối.
+
+---
+
+## GIAI ĐOẠN 5 — Dọn dẹp (làm SAU KHI app mới đã chạy ổn trên trang thật)
+
+1. **Xoá khoá Gemini cũ**: `https://aistudio.google.com/apikey` → khoá cũ từng dán
+   vào "Cấu hình AI" → **Delete**. Giữ lại khoá đang nằm trong Secret Manager
+   (`GEMINI_API_KEY`). Không chắc khoá nào là khoá nào: Secret Manager →
+   `GEMINI_API_KEY` → phiên bản mới nhất → **View secret value**, so 4 ký tự cuối.
+2. **Xoá khoá của hãng khác** (OpenAI, Anthropic, DeepSeek...) nếu từng dán vào app:
+   vào trang quản lý khoá của từng hãng và xoá/thu hồi.
+3. **Xoá dữ liệu cấu hình AI cũ trong Realtime Database**: Firebase Console →
+   **Realtime Database → Data** → nút `system_config` → `ai_providers` → dấu ⋮ →
+   **Delete**. App mới không còn đọc nút này.
+4. **Soát quy tắc Realtime Database**: tab **Rules**, nếu còn khối `ai_providers`
+   dưới `system_config` thì xoá khối đó rồi **Publish**.
+5. TUYỆT ĐỐI không đụng **"Browser key (auto created by Firebase)"** ở
+   **APIs & Services → Credentials** — đó là khoá Firebase của app, xoá là app chết.
 
 ## Khi có lỗi
 

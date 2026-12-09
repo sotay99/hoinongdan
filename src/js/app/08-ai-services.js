@@ -328,6 +328,44 @@ ${fileGenerationTrainingText()}`;
     const user = (typeof auth!=='undefined' && auth) ? auth.currentUser : null;
     return !!(user && !user.isAnonymous && !state.previewMode);
   }
+  // Đọc luồng NDJSON máy chủ AI trả về (dùng chung cho aiGemini và aiTroGiang):
+  //   {"loai":"chu","t"} · {"loai":"goi_cong_cu","parts"} · {"loai":"xong",...} · {"loai":"loi","ma","loi"}
+  async function aiDocLuongNdjson(res, onDelta){
+    let full = '', xong = null, parts = [];
+    const xuLyDong = (dong)=>{
+      const t = dong.trim();
+      if(!t) return;
+      let obj;
+      try{ obj = JSON.parse(t); }catch(e){ return; }
+      if(obj.loai === 'chu' && obj.t){ full += obj.t; if(onDelta) onDelta(full); }
+      else if(obj.loai === 'goi_cong_cu' && Array.isArray(obj.parts)) parts = parts.concat(obj.parts);
+      else if(obj.loai === 'xong') xong = obj;
+      else if(obj.loai === 'loi') throw aiLoi(obj.ma || 'LOI_MAY_CHU', obj.loi || 'Máy chủ AI gặp lỗi. Đồng chí thử lại nhé.');
+    };
+    try{
+      if(res.body && res.body.getReader){
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let dem = '';
+        for(;;){
+          const { done, value } = await reader.read();
+          if(done) break;
+          dem += decoder.decode(value, { stream:true });
+          const dong = dem.split('\n');
+          dem = dong.pop();
+          dong.forEach(xuLyDong);
+        }
+        xuLyDong(dem);
+      } else {
+        (await res.text()).split('\n').forEach(xuLyDong);
+      }
+    }catch(e){
+      if(e && (e.name==='AbortError' || e.aiThanThien)) throw e;
+      throw aiLoi('LOI_KET_NOI', 'Kết nối với máy chủ AI bị ngắt giữa chừng. Đồng chí thử lại nhé.');
+    }
+    if(!xong) throw aiLoi('LOI_KET_NOI', 'Kết nối với máy chủ AI bị ngắt giữa chừng. Đồng chí thử lại nhé.');
+    return { text: full.trim(), parts, xong };
+  }
   async function callAI(messages, opts, onDelta){
     opts = opts || {};
     if(!aiCoTheDung()) throw aiLoi('CAN_DANG_NHAP', AI_CAN_DANG_NHAP);
@@ -373,40 +411,73 @@ ${fileGenerationTrainingText()}`;
       throw aiLoi((data && data.ma) || ('HTTP_' + res.status), (data && data.loi) || `Máy chủ AI báo lỗi (${res.status}). Đồng chí thử lại sau ít phút nhé.`);
     }
 
-    let full = '', xong = null, parts = [];
-    const xuLyDong = (dong)=>{
-      const t = dong.trim();
-      if(!t) return;
-      let obj;
-      try{ obj = JSON.parse(t); }catch(e){ return; }
-      if(obj.loai === 'chu' && obj.t){ full += obj.t; if(onDelta) onDelta(full); }
-      else if(obj.loai === 'goi_cong_cu' && Array.isArray(obj.parts)) parts = parts.concat(obj.parts);
-      else if(obj.loai === 'xong') xong = obj;
-      else if(obj.loai === 'loi') throw aiLoi(obj.ma || 'LOI_MAY_CHU', obj.loi || 'Máy chủ AI gặp lỗi. Đồng chí thử lại nhé.');
-    };
+    const kq = await aiDocLuongNdjson(res, onDelta);
+    return { text: kq.text, parts: kq.parts, nguon: kq.xong.nguon || [], usage: kq.xong.usage || null };
+  }
+  // Admin xem mức dùng AI / Admin tối cao sửa hạn mức — gọi qua chính máy chủ aiGemini (máy chủ tự
+  // kiểm tra quyền Admin theo email đã đăng nhập, trình duyệt không tự cấp quyền được).
+  async function aiQuanTri(than){
+    if(!aiCoTheDung()) throw aiLoi('CAN_DANG_NHAP', AI_CAN_DANG_NHAP);
+    let token;
+    try{ token = await auth.currentUser.getIdToken(); }
+    catch(e){ throw aiLoi('CAN_DANG_NHAP', 'Phiên đăng nhập đã hết hạn. Đồng chí đăng nhập lại rồi thử lại nhé.'); }
+    let res, data = null;
     try{
-      if(res.body && res.body.getReader){
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-        let dem = '';
-        for(;;){
-          const { done, value } = await reader.read();
-          if(done) break;
-          dem += decoder.decode(value, { stream:true });
-          const dong = dem.split('\n');
-          dem = dong.pop();
-          dong.forEach(xuLyDong);
-        }
-        xuLyDong(dem);
-      } else {
-        (await res.text()).split('\n').forEach(xuLyDong);
+      res = await fetch(AI_MAY_CHU_URL, { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token }, body: JSON.stringify(than) });
+      data = await res.json();
+    }catch(e){ throw aiLoi('LOI_KET_NOI', 'Không kết nối được máy chủ AI. Đồng chí kiểm tra mạng rồi thử lại nhé.'); }
+    if(!res.ok) throw aiLoi((data && data.ma) || ('HTTP_' + res.status), (data && data.loi) || `Máy chủ AI báo lỗi (${res.status}).`);
+    return data;
+  }
+  // ---- Trợ giảng AI cho HỌC VIÊN tập huấn (không đăng nhập) — ngoại lệ hẹp, đi riêng qua aiTroGiang.
+  // Trình duyệt KHÔNG gửi lời dặn hệ thống: máy chủ tự đọc bài tập huấn và tự dựng. Chỉ gửi mã bài,
+  // mã học viên, vài thông tin xưng hô/tiến độ và các lượt trò chuyện bằng chữ.
+  const AI_TRO_GIANG_URL = 'https://asia-southeast1-congtachoinongdan.cloudfunctions.net/aiTroGiang';
+  // App Check (chống gọi máy chủ trợ giảng từ ngoài trang học): điền khoá trang (site key) reCAPTCHA
+  // Enterprise vào đây sau khi bật App Check — xem docs/ai-gemini-huong-dan.md. Để trống = chưa dùng.
+  const AI_APP_CHECK_SITE_KEY = '';
+  let aiAppCheckDaBat = false;
+  async function aiLayTokenAppCheck(){
+    if(!AI_APP_CHECK_SITE_KEY || typeof firebase==='undefined') return '';
+    try{
+      // Thư viện App Check chỉ tải khi cần (trang học viên), không thêm thẻ script vào index.html.
+      if(typeof firebase.appCheck!=='function'){
+        await new Promise((ok, loi)=>{
+          const sc = document.createElement('script');
+          sc.src = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check-compat.js';
+          sc.onload = ok; sc.onerror = loi;
+          document.head.appendChild(sc);
+        });
       }
+      if(!aiAppCheckDaBat){
+        firebase.appCheck().activate(new firebase.appCheck.ReCaptchaEnterpriseProvider(AI_APP_CHECK_SITE_KEY), true);
+        aiAppCheckDaBat = true;
+      }
+      const r = await firebase.appCheck().getToken(false);
+      return (r && r.token) || '';
+    }catch(e){ console.warn('[Trợ giảng] Không lấy được mã App Check:', e); return ''; }
+  }
+  async function aiTroGiang(maKhoa, maHocVien, hocVien, luot, signal, onDelta){
+    const headers = { 'Content-Type':'application/json' };
+    const appCheck = await aiLayTokenAppCheck();
+    if(appCheck) headers['X-Firebase-AppCheck'] = appCheck;
+    let res;
+    try{
+      res = await fetch(AI_TRO_GIANG_URL, {
+        method:'POST', headers, signal,
+        body: JSON.stringify({ maKhoa, maHocVien, hocVien, luot: (luot||[]).map(m=> ({ role: m.role==='assistant' ? 'assistant' : 'user', text: String(m.text||'') })) }),
+      });
     }catch(e){
-      if(e && (e.name==='AbortError' || e.aiThanThien)) throw e;
-      throw aiLoi('LOI_KET_NOI', 'Kết nối với máy chủ AI bị ngắt giữa chừng. Đồng chí thử lại nhé.');
+      if(e && e.name==='AbortError') throw e;
+      throw aiLoi('LOI_KET_NOI', 'Không kết nối được trợ giảng. Mình kiểm tra mạng rồi gửi lại nhé.');
     }
-    if(!xong) throw aiLoi('LOI_KET_NOI', 'Kết nối với máy chủ AI bị ngắt giữa chừng. Đồng chí thử lại nhé.');
-    return { text: full.trim(), parts, nguon: xong.nguon || [], usage: xong.usage || null };
+    if(!res.ok){
+      let data = null;
+      try{ data = await res.json(); }catch(e){}
+      throw aiLoi((data && data.ma) || ('HTTP_' + res.status), (data && data.loi) || 'Trợ giảng đang bận. Mình gửi lại sau ít giây nhé.');
+    }
+    const kq = await aiDocLuongNdjson(res, onDelta);
+    return { text: kq.text };
   }
   // Thực hiện 1 lượt gọi AI trả lời cho đúng trạng thái `chat.messages` HIỆN TẠI (không tự thêm
   // tin nhắn người dùng nào) — dùng chung cho: gửi tin nhắn mới, gửi lại sau khi sửa, và "Tải lại"
@@ -796,7 +867,7 @@ ${fileGenerationTrainingText()}`;
         </div>
 
         ${state.aiWebSearchOn? `<div class="ai-model-bar">
-          <span class="ai-model-select" style="background:rgba(199,154,43,.18);">🌐 Đang bật Tìm kiếm web</span>
+          <span class="ai-model-select ai-websearch-chip">🌐 Đang bật Tìm kiếm web<button type="button" class="ai-chip-x preview-allow" id="ai-websearch-off" title="Tắt tìm kiếm web" aria-label="Tắt tìm kiếm web">✕</button></span>
         </div>` : ''}
 
         ${(state.aiPendingAttachments.length || (state.aiTheChon||[]).length)? `<div class="ai-attach-row">
@@ -937,6 +1008,8 @@ ${fileGenerationTrainingText()}`;
         else triggerAiFileInput(kind);
       });
     });
+    const webOffBtn = document.getElementById('ai-websearch-off');
+    if(webOffBtn) webOffBtn.onclick = (e)=>{ e.stopPropagation(); if(state.aiWebSearchOn) toggleAiWebSearch(); };
     overlay.querySelectorAll('[data-ai-tag-remove]').forEach(btn=>{
       btn.onclick = (e)=>{ e.stopPropagation(); (state.aiTheChon||[]).splice(parseInt(btn.dataset.aiTagRemove,10),1); aiVeLaiGiuChu('ai-input', renderAiChatOverlay); };
     });

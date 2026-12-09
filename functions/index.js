@@ -638,3 +638,4 @@ exports.trainingMeta = functions.https.onRequest(async (req, res) => {
 // Gemini, xác minh đăng nhập, áp hạn mức). Toàn bộ mã nằm ở ai-gemini.js.
 // ============================================================================
 exports.aiGemini = require("./ai-gemini").aiGemini;
+exports.aiTroGiang = require("./ai-gemini").aiTroGiang;

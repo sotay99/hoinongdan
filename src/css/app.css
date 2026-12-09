@@ -1998,3 +1998,8 @@ body.tnp-lock{overflow:hidden;}
   .ai-tag-row{ display:flex; align-items:flex-start; gap:8px; padding:7px 10px; cursor:pointer; font-size:14px; }
   .ai-tag-row:hover{ background:var(--paper-2); }
   .ai-tag-row input{ margin-top:3px; flex-shrink:0; }
+
+  /* Thẻ "Đang bật Tìm kiếm web" — nút ✕ nhỏ ở góc trên để tắt nhanh */
+  .ai-websearch-chip{ background:rgba(199,154,43,.18); margin-top:8px; padding-right:18px; cursor:default; }
+  .ai-chip-x{ position:absolute; top:-9px; right:-9px; width:22px; height:22px; border-radius:50%; border:1px solid var(--line); background:var(--white); color:var(--ink); font-size:11px; line-height:20px; padding:0; text-align:center; cursor:pointer; box-shadow:var(--shadow); }
+  .ai-chip-x:hover{ background:var(--red); color:#fff; border-color:var(--red); }

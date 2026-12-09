@@ -32,6 +32,23 @@ Riêng "Nguồn vay": giá trị LƯU trong Firebase vẫn là chuỗi gốc
 `'Cấp tỉnh/thành phố'`; chỉ phần hiển thị mới đổi, qua `fundSourceDisplay()`.
 Đổi giá trị lưu sẽ phá dữ liệu cũ và các phép so khớp chuỗi.
 
+## AI — mọi lượt gọi đi qua máy chủ
+
+- Mọi tính năng AI trong app gọi `callAI()` (`08-ai-services.js`) → máy chủ
+  `aiGemini` (`functions/ai-gemini.js`). KHÔNG gọi thẳng Gemini/OpenAI/... từ trình
+  duyệt, KHÔNG thêm ô dán API Key, KHÔNG thêm chọn model.
+- Khoá Gemini CHỈ nằm ở Secret Manager (`GEMINI_API_KEY`). Không bao giờ đưa khoá vào
+  code, database, tin nhắn; không bảo người dùng gửi khoá cho Claude. Không đụng
+  "Browser key (auto created by Firebase)".
+- Chưa đăng nhập Google thật (kể cả khách tham quan) thì KHÔNG được dùng AI — câu báo:
+  "Đồng chí cần đăng nhập trước khi dùng tính năng này." (`AI_CAN_DANG_NHAP`).
+- Ngoại lệ hẹp duy nhất: trợ giảng trang học viên tập huấn → `aiTroGiang()` → máy chủ
+  `aiTroGiang`; máy chủ tự dựng lời dặn từ `trainings/{mã}`, trình duyệt chỉ gửi chữ.
+  Đừng mở rộng ngoại lệ này cho tính năng khác.
+- Thêm tính năng AI mới: đặt `tinhNang` riêng (để thống kê) và thêm tên hiển thị vào
+  `AI_TEN_TINH_NANG` (`14-accounting-settings-bootstrap.js`).
+- Hạn mức sửa trên app (Cài đặt Admin → 🤖 AI). Xem `docs/ai-gemini-huong-dan.md`.
+
 ## Trước khi đẩy code
 
 Chạy đủ và phải xanh hết:

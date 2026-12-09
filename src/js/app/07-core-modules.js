@@ -2925,7 +2925,7 @@
   function toggleAiWebSearch(){
     state.aiWebSearchOn = !state.aiWebSearchOn;
     state._aiAddMenuOpen = false;
-    renderAiChatOverlay();
+    aiVeLaiGiuChu('ai-input', renderAiChatOverlay); // giữ nguyên chữ đang gõ dở
   }
   // Micro — nhận dạng giọng nói (Web Speech API), điền thẳng vào ô nhập, y hệt icon micro của Gemini.
   let aiRecognition = null;
