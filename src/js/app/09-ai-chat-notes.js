@@ -800,6 +800,8 @@
     render();
     if(sameTab) scrollWindowTo(keepTop);
     else restoreTabScroll(tabId);
+    // Khung "Hướng dẫn sử dụng bằng AI" đang mở thì chuyển theo module mới (08c-huong-dan-module.js).
+    if(!sameTab) hdKhiDoiModule(tabId);
   }
 
   // =====================================================================
@@ -1053,6 +1055,8 @@
       e.stopPropagation();
       closeModuleLearnMenu();
       const key = opt.dataset.learnOpt;
+      // "💬 Hướng dẫn sử dụng module … bằng cách chat với AI" — 08c-huong-dan-module.js
+      if(key==='guide'){ hdMoHuongDan(introKey || state.activeTab); return; }
       const cfg = key==='intro' ? MODULE_INTRO_CONTENT[introKey || state.activeTab] : null;
       if(cfg) openModuleIntroModal(cfg);
       else showBigToast('Tính năng này đang được thiết kế, sẽ sớm ra mắt.');

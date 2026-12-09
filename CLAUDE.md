@@ -48,6 +48,10 @@ Riêng "Nguồn vay": giá trị LƯU trong Firebase vẫn là chuỗi gốc
 - Thêm tính năng AI mới: đặt `tinhNang` riêng (để thống kê) và thêm tên hiển thị vào
   `AI_TEN_TINH_NANG` (`14-accounting-settings-bootstrap.js`).
 - Hạn mức sửa trên app (Cài đặt Admin → 🤖 AI). Xem `docs/ai-gemini-huong-dan.md`.
+- Hướng dẫn sử dụng từng module bằng AI: `08c-huong-dan-module.js`. Module làm xong thì
+  thêm vào `HD_MODULE_XONG` (chuyển khỏi `HD_MODULE_DANG_LAM`) — chỉ module trong
+  `HD_MODULE_XONG` mới mở được khung hướng dẫn, còn lại báo "sắp có". Tài liệu hướng dẫn do
+  Admin gắn "🎯 Module" trong Huấn luyện AI (trường `huongDanModule`, kế thừa theo thư mục).
 
 ## Trước khi đẩy code
 

@@ -103,7 +103,8 @@
     if(!tep.length) return '';
     const dong = tep.slice(0, AI_MUC_LUC_TOI_DA).map(x=>{
       const kb = x.node.size ? `, ~${Math.max(1, Math.round(x.node.size/1024))} KB` : (x.node.content ? `, ~${Math.max(1, Math.round(String(x.node.content).length/1000))}k ký tự` : '');
-      return `[${x.ma}] ${x.duongDan} (${AI_NHAN_LOAI[x.loai] || 'tệp'}${kb})`;
+      const hdMod = x.nguonMa==='a' && x.cay ? hdModuleCuaNode(x.cay, x.node) : '';
+      return `[${x.ma}] ${x.duongDan} (${AI_NHAN_LOAI[x.loai] || 'tệp'}${kb}${hdMod && hdTenModule(hdMod) ? `, hướng dẫn module "${hdTenModule(hdMod)}"` : ''})`;
     });
     const conLai = tep.length - dong.length;
     return `
