@@ -19,7 +19,6 @@
       document.body.appendChild(overlay);
       firstCreate = true;
     }
-    const provider = getActiveAiProvider();
 
     overlay.innerHTML = `
       <div class="ai-sidebar ${state._qnSidebarCollapsed?'collapsed':''}" id="qn-sidebar" style="display:flex; flex-direction:column;">
@@ -67,18 +66,6 @@
             </div>` : ''}
         </div>
 
-        <div class="ai-model-bar">
-          <div class="ai-model-select" id="qn-model-select">
-            <span>${provider? `🧠 ${escapeHtml(provider.label||provider.model)}` : '⚠️ Chưa cấu hình AI'}</span><span class="ai-model-caret">▾</span>
-            ${state._aiModelMenuOpen? `<div class="ai-model-dropdown">
-              ${state.aiProviders.length? state.aiProviders.map(p=>`
-                <div class="ai-model-opt ${provider&&p.id===provider.id?'active':''}" data-qn-select-provider="${p.id}">
-                  ${escapeHtml(p.label||p.model)}<span class="sub">${escapeHtml(p.model)}</span>
-                </div>`).join('') : `<div class="ai-model-opt sub">Chưa có cấu hình AI nào — vào "CÀI ĐẶT ADMIN" để thêm.</div>`}
-            </div>` : ''}
-          </div>
-          <span class="ai-model-select" style="margin-left:8px; background:rgba(199,154,43,.1); cursor:default;">💡 Ưu tiên dùng Gemini để đọc ảnh/PDF chính xác nhất</span>
-        </div>
 
         ${state.quickNotePendingFiles.length? `<div class="ai-attach-row">
           ${state.quickNotePendingFiles.map((f,i)=>`<span class="ai-attach-chip">📎 ${escapeHtml(f.name)} <button data-qn-pending-remove="${i}" ${state.quickNoteProcessing?'disabled':''}>✕</button></span>`).join('')}
@@ -131,13 +118,6 @@
     document.getElementById('qn-goto-chat-btn').onclick = ()=>{ closeQuickNote(); openAiChat(); };
     const gotoDriveBtn = document.getElementById('qn-goto-drive-btn');
     if(gotoDriveBtn) gotoDriveBtn.onclick = ()=>{ closeQuickNote(); switchTab('drive'); };
-
-    // ---- thanh chọn model AI (dùng chung logic với Chat AI) ----
-    const modelSelectEl = document.getElementById('qn-model-select');
-    if(modelSelectEl) modelSelectEl.addEventListener('click', (e)=>{ e.stopPropagation(); toggleAiModelMenu(); });
-    overlay.querySelectorAll('[data-qn-select-provider]').forEach(elx=>{
-      elx.addEventListener('click', (e)=>{ e.stopPropagation(); selectAiProvider(elx.dataset.qnSelectProvider); renderQuickNoteOverlay(); });
-    });
 
     // ---- nút "Tải tài liệu lên" (đổi tên từ "THÊM THÀNH PHẦN") — chỉ THÊM vào danh sách chờ,
     // KHÔNG xử lý ngay, để người dùng xem lại/gỡ bớt trước khi tự bấm Gửi ----
@@ -201,11 +181,11 @@
     const stoppedNoBtn = document.getElementById('qn-stopped-no');
     if(stoppedNoBtn) stoppedNoBtn.onclick = ()=> resolveQuickNoteStoppedConfirm(false);
 
-    // Bấm ra ngoài thì đóng dropdown "THÊM/model" (gắn 1 lần duy nhất lúc tạo overlay)
+    // Bấm ra ngoài thì đóng dropdown "THÊM" (gắn 1 lần duy nhất lúc tạo overlay)
     if(firstCreate){
       qnOutsideClickHandler = ()=>{
-        if(state._aiModelMenuOpen || state._aiAddMenuOpen){
-          state._aiModelMenuOpen = false; state._aiAddMenuOpen = false;
+        if(state._aiAddMenuOpen){
+          state._aiAddMenuOpen = false;
           if(document.getElementById('quick-note-overlay')) renderQuickNoteOverlay();
         }
       };
@@ -3124,7 +3104,7 @@ Nếu chưa có đủ dữ liệu để trích xuất, KHÔNG thêm khối mã n
         aiMessages.push({ role:'assistant', text:'Đã ghi nhận Hồ sơ đang soạn hiện tại, tôi sẽ dựa vào đây để tiếp tục thêm/sửa/xoá theo đúng yêu cầu.' });
         const allAttachments = messages.filter(m=>m.role==='user').flatMap(m=>m.attachments||[]);
         const opts = allAttachments.length? { attachments: allAttachments } : {};
-        const result = await callAIWithFallback(aiMessages, opts, (partial)=>{
+        const result = await callAI(aiMessages, Object.assign({ tinhNang:'them_nhanh_vay' }, opts), (partial)=>{
           streamMsg.text = partial;
           const bubbleEl = document.getElementById('qai-streaming-bubble');
           if(bubbleEl){
@@ -3164,7 +3144,7 @@ Nếu chưa có đủ dữ liệu để trích xuất, KHÔNG thêm khối mã n
       }catch(err){
         messages.pop(); // bỏ tin nhắn streaming tạm nếu có lỗi
         console.error('Lỗi khi tiêu hoá tài liệu bằng AI:', err);
-        messages.push({ role:'ai', text:`Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.` });
+        messages.push({ role:'ai', text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.`) });
       }
       busy = false; render();
     }

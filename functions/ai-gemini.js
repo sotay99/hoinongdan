@@ -30,7 +30,7 @@
 //   congCu          (tuỳ chọn) mảng functionDeclarations — để Gemini tự gọi công cụ (đọc tệp...).
 //   json            (tuỳ chọn) true = buộc trả về JSON.
 //   suyNghi         (tuỳ chọn) 'tat' (mặc định, rẻ nhất) | 'thap' (cho việc cần lập luận).
-//   maxOutputTokens (tuỳ chọn) trần độ dài câu trả lời, bị kẹp trong [256, 8192].
+//   maxOutputTokens (tuỳ chọn) trần độ dài câu trả lời, bị kẹp trong [256, 16384].
 //   stream          (tuỳ chọn) mặc định true.
 //
 // Trả về khi stream=true: từng dòng JSON (application/x-ndjson):
@@ -96,7 +96,7 @@ const CAU_HINH = {
     luotToiDa: 80,
     congCuToiDa: 20,
     maxOutputTokensMacDinh: 4096,
-    maxOutputTokensTran: 8192,
+    maxOutputTokensTran: 16384,
   },
 };
 

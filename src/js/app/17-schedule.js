@@ -748,11 +748,6 @@ ${AI_DRAFT_REMINDER_RULE}`;
       if(pending.length){ messages.push({ role:'user', text:'', attachments:pending.map(a=>({name:a.name, mimeType:a.mimeType})), files:pending }); pending = []; }
       const allFiles = messages.filter(m=>m.role==='user').flatMap(m=>m.files||[]);
       const binary = allFiles.filter(a=>a.base64);
-      const prov = (typeof getActiveAiProvider==='function')? getActiveAiProvider() : null;
-      if(binary.some(a=>a.mimeType==='application/pdf') && prov && aiVendorOf(prov)!=='gemini'){
-        alert('Model AI đang chọn không đọc được tệp PDF. Đồng chí đổi sang model Gemini ở thanh chọn model rồi thử lại, hoặc dùng tệp Word/Excel/ảnh chụp.');
-        render(); return;
-      }
       busy = true;
       const stream = { role:'ai', text:'', streaming:true };
       messages.push(stream); render();
@@ -767,7 +762,7 @@ ${AI_DRAFT_REMINDER_RULE}`;
         });
         aiMessages.push({ role:'user', text:`[Hồ sơ đang soạn HIỆN TẠI${draft.events.length? '' : ' (đang RỖNG)'}]:\n${JSON.stringify({events:draft.events})}` });
         aiMessages.push({ role:'assistant', text:'Đã ghi nhận Hồ sơ đang soạn hiện tại, tôi sẽ dựa vào đó để cập nhật.' });
-        const result = await callAIWithFallback(aiMessages, binary.length? { attachments:binary.map(a=>({ name:a.name, mimeType:a.mimeType, base64:a.base64 })) } : {}, (partial)=>{
+        const result = await callAI(aiMessages, { tinhNang:'lich_cong_tac', attachments: binary.map(a=>({ name:a.name, mimeType:a.mimeType, base64:a.base64 })) }, (partial)=>{
           stream.text = partial;
           const b = document.getElementById('sai-streaming');
           if(b){ b.innerHTML = partial? renderMarkdownLite(partial) : waveTextHtml('Chàng đang suy nghĩ…'); const th = wrap.querySelector('#sai-thread'); if(th) th.scrollTop = th.scrollHeight; }
@@ -784,7 +779,7 @@ ${AI_DRAFT_REMINDER_RULE}`;
       }catch(err){
         messages.pop();
         console.error('[Lịch công tác] Lỗi AI:', err);
-        messages.push({ role:'ai', text:`Xin lỗi, có lỗi khi xử lý: ${err&&err.message? err.message : err}. Đồng chí thử lại nhé.` });
+        messages.push({ role:'ai', text: aiLoiHienThi(err, `Xin lỗi, có lỗi khi xử lý: ${err&&err.message? err.message : err}. Đồng chí thử lại nhé.`) });
       }
       busy = false; render();
     }

@@ -1692,7 +1692,7 @@ Nếu thiếu trường bắt buộc (date, content, amount) hoặc có chỗ m�
         aiMessages.push({ role:'assistant', text:'Đã ghi nhận Hồ sơ đang soạn hiện tại.' });
         const allAttachments = messages.filter(m=>m.role==='user').flatMap(m=>m.attachments||[]);
         const opts = allAttachments.length? { attachments: allAttachments } : {};
-        const result = await callAIWithFallback(aiMessages, opts, (partial)=>{
+        const result = await callAI(aiMessages, Object.assign({ tinhNang:'thu_chi_noi_bo' }, opts), (partial)=>{
           streamMsg.text = partial;
           const bubbleEl = document.getElementById('lqai-streaming-bubble');
           if(bubbleEl){
@@ -1715,7 +1715,7 @@ Nếu thiếu trường bắt buộc (date, content, amount) hoặc có chỗ m�
       }catch(err){
         messages.pop();
         console.error('Lỗi khi tiêu hoá tài liệu bằng AI:', err);
-        messages.push({ role:'ai', text:`Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.` });
+        messages.push({ role:'ai', text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.`) });
       }
       busy = false; render();
     }

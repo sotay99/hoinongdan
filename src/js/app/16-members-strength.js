@@ -1534,7 +1534,7 @@ Nếu chưa đủ dữ liệu để trích xuất, KHÔNG thêm khối này, ch�
         aiMessages.push({ role:'assistant', text:'Đã ghi nhận Hồ sơ đang soạn hiện tại, tôi sẽ dựa vào đây để tiếp tục thêm/sửa/xoá theo đúng yêu cầu.' });
         const allAttachments = messages.filter(mm=>mm.role==='user').flatMap(mm=>mm.attachments||[]);
         const opts = allAttachments.length? { attachments: allAttachments } : {};
-        const result = await callAIWithFallback(aiMessages, opts, (partial)=>{
+        const result = await callAI(aiMessages, Object.assign({ tinhNang:'them_nhanh_hoi_vien' }, opts), (partial)=>{
           streamMsg.text = partial;
           const bubbleEl = document.getElementById('mqai-streaming-bubble');
           if(bubbleEl){ bubbleEl.innerHTML = partial? renderMarkdownLite(partial) : waveTextHtml('Chàng đang suy nghĩ…'); const threadEl = wrap.querySelector('#mqai-thread'); if(threadEl) threadEl.scrollTop = threadEl.scrollHeight; }
@@ -1564,7 +1564,7 @@ Nếu chưa đủ dữ liệu để trích xuất, KHÔNG thêm khối này, ch�
       }catch(err){
         messages.pop();
         console.error('Lỗi khi tiêu hoá tài liệu bằng AI (hội viên):', err);
-        messages.push({ role:'ai', text:`Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.` });
+        messages.push({ role:'ai', text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.`) });
       }
       busy = false; render();
     }
