@@ -490,10 +490,12 @@ ${fileGenerationTrainingText()}`;
     chat.messages.push(assistantMsg);
     renderAiChatOverlay();
     try{
-      const lichSu = chat.messages.slice(0,-1).filter(m=> !m.loiAi); // bỏ các câu báo lỗi cũ, AI không cần đọc
+      const lichSu = chat.messages.slice(0,-1).filter(m=> !m.loiAi && m.role!=='note'); // bỏ câu báo lỗi cũ và dòng mốc "đã chuyển module", AI không cần đọc
       // Hai câu hỏi gần nhất — để biết người dùng có đang muốn tạo file không (vd "làm file đó đi").
       const cauHoiCuoi = lichSu.filter(m=> m.role==='user').slice(-2).map(m=> m.text||'').join('\n');
-      const sysPrompt = await buildAiSystemPrompt(cauHoiCuoi, !state.aiWebSearchOn);
+      let sysPrompt = await buildAiSystemPrompt(cauHoiCuoi, !state.aiWebSearchOn);
+      // Đoạn chat mở từ khung "Hướng dẫn sử dụng bằng AI" — tiếp tục hướng dẫn đúng module đó.
+      if(chat.module && hdTenModule(chat.module)) sysPrompt += `\n\nĐOẠN CHAT NÀY bắt đầu từ khung hướng dẫn sử dụng module "${hdTenModule(chat.module)}" — tiếp tục hướng dẫn module đó khi đồng chí hỏi (tài liệu hướng dẫn của module có ghi "hướng dẫn module" trong MỤC LỤC).`;
       let dangDoc = '';
       const result = await aiChayLuotTriThuc(lichSu, {
         tinhNang:'chat', system: sysPrompt, attachments: attachmentsForApi||[], webSearch: state.aiWebSearchOn,
@@ -821,7 +823,7 @@ ${fileGenerationTrainingText()}`;
         <div class="ai-hist-list">
           ${state.aiChats.length? state.aiChats.map(c=>`
             <div class="ai-hist-item ${c.id===state.aiActiveChatId?'active':''}" data-ai-hist="${c.id}">
-              <span class="ai-hist-title">${escapeHtml(c.title||'Đoạn chat mới')}</span>
+              <span class="ai-hist-title">${c.module && hdTenModule(c.module) && !String(c.title||'').startsWith('📖')? '📖 ' : ''}${escapeHtml(c.title||'Đoạn chat mới')}</span>
               <button class="ai-hist-del" data-ai-hist-rename="${c.id}" title="Đổi tên đoạn chat">✏️</button>
               <button class="ai-hist-del" data-ai-hist-del="${c.id}" title="Xoá đoạn chat">🗑️</button>
             </div>`).join('') : '<div class="sub" style="color:rgba(255,255,255,.6); padding:6px 10px;">Chưa có đoạn chat nào.</div>'}
@@ -837,6 +839,7 @@ ${fileGenerationTrainingText()}`;
           ${!chat || !chat.messages.length? `
             <div class="ai-bubble assistant">Chào đồng chí! Chàng là "Chàng Nông dân Thông minh" 🌾 — sẵn sàng hỗ trợ nghiệp vụ Hội Nông dân, hướng dẫn sử dụng phần mềm, phân tích số liệu hộ vay, hoặc trò chuyện bất cứ điều gì đồng chí cần. Đồng chí muốn hỏi gì nào?</div>`
             : chat.messages.map((m, idx)=>{
+                if(m.role==='note') return `<div class="hd-moc">— ${escapeHtml(m.text)} —</div>`;
                 if(m.streaming){
                   return `<div class="ai-bubble assistant ${m.text? '' : 'thinking'}" id="ai-streaming-bubble">${m.text? escapeHtml(m.text) : waveTextHtml('Chàng đang suy nghĩ…')}</div>`;
                 }

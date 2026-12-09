@@ -729,7 +729,6 @@
     // phải màn hình (fab-notes-btn, dựng trong 07-core-modules.js). Trước đây có cả hai lối vào
     // cùng mở đúng một overlay nên bị trùng lặp; nay gom về một.
     if(isOwner() || settingsPerm()!=='none') items.push({id:'settings', ico:'⚙️', label:'Cài đặt & Chia sẻ'});
-    items.push({id:'guide', ico:'📖', label:'Hướng dẫn sử dụng'});
     items.push({id:'about', ico:'ℹ️', label:'Thông tin phần mềm'});
     // Chỉ Admin (2 Admin tối cao + Admin được thêm vào) mới nhìn thấy mục này — luôn ở cuối cùng.
     if(isAdmin()) items.push({id:'knowledgeBase', ico:'🧠', label:'Huấn luyện AI (Admin)'});
@@ -800,6 +799,8 @@
     render();
     if(sameTab) scrollWindowTo(keepTop);
     else restoreTabScroll(tabId);
+    // Khung "Hướng dẫn sử dụng bằng AI" đang mở thì chuyển theo module mới (08c-huong-dan-module.js).
+    if(!sameTab) hdKhiDoiModule(tabId);
   }
 
   // =====================================================================
@@ -1053,6 +1054,8 @@
       e.stopPropagation();
       closeModuleLearnMenu();
       const key = opt.dataset.learnOpt;
+      // "💬 Hướng dẫn sử dụng module … bằng cách chat với AI" — 08c-huong-dan-module.js
+      if(key==='guide'){ hdMoHuongDan(introKey || state.activeTab); return; }
       const cfg = key==='intro' ? MODULE_INTRO_CONTENT[introKey || state.activeTab] : null;
       if(cfg) openModuleIntroModal(cfg);
       else showBigToast('Tính năng này đang được thiết kế, sẽ sớm ra mắt.');
@@ -1087,7 +1090,7 @@
     // này, nếu không dòng kiểm tra ngay bên dưới sẽ coi tab đó là không hợp lệ và đá người dùng
     // về mục đầu tiên. Riêng ba công cụ văn phòng chỉ mở overlay nên đánh dấu overlay:true và loại ra.
     const navTabs = nav.flatMap(n=> n.children ? n.children.filter(c=> !c.overlay) : [n]);
-    if(!navTabs.some(n=>n.id===state.activeTab)) state.activeTab = navTabs.length? navTabs[0].id : 'guide';
+    if(!navTabs.some(n=>n.id===state.activeTab)) state.activeTab = navTabs.length? navTabs[0].id : 'about';
     const roleLabel = describeAccess();
     const alerts = wardId() ? computeAlerts() : [];
     const hasIdentityEmail = !!(state.identity && state.identity.email);
@@ -1111,8 +1114,7 @@
       <div class="app-title-banner"><span>Sổ tay Công tác Hội Nông dân cấp xã/phường</span></div>
       ${isTourMode()? `
       <div class="preview-banner">
-        ⚠️ Đồng chí đang ở môi trường tham quan. Hãy chọn <button class="link-btn" id="pv-login">Đăng nhập hoặc Tham gia bằng mã</button> để sử dụng;
-        hoặc <button class="link-btn" id="pv-guide">Xem hướng dẫn sử dụng website</button>.
+        ⚠️ Đồng chí đang ở môi trường tham quan. Hãy chọn <button class="link-btn" id="pv-login">Đăng nhập hoặc Tham gia bằng mã</button> để sử dụng.
       </div>` : ''}
       ${isWardGuestAccess()? `
       <div class="access-mode-banner access-mode-banner-guest">
@@ -1227,8 +1229,6 @@
     document.getElementById('bell-btn').onclick = (e)=>{ e.stopPropagation(); state.bellOpen = !state.bellOpen; render(); };
     const pvLogin = document.getElementById('pv-login');
     if(pvLogin) pvLogin.onclick = exitPreviewMode;
-    const pvGuide = document.getElementById('pv-guide');
-    if(pvGuide) pvGuide.onclick = ()=>{ switchTab('guide'); };
     const guestLogin = document.getElementById('guest-login');
     if(guestLogin) guestLogin.onclick = ()=>{
       detachRealtime();
@@ -1285,7 +1285,6 @@
     else if(state.activeTab==='meeting') renderMeetingTab(content);
     else if(state.activeTab==='training') renderTrainingTab(content);
     else if(state.activeTab==='settings') renderSettingsTab(content);
-    else if(state.activeTab==='guide') renderGuideTab(content);
     else if(state.activeTab==='about') renderAboutTab(content);
     else if(state.activeTab==='knowledgeBase') renderAdminKnowledgeTab(content);
     else if(state.activeTab==='adminSettings') renderAdminSettingsTab(content);

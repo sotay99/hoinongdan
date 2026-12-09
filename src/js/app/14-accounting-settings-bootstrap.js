@@ -1352,8 +1352,9 @@
   // 3 khu vực: (1) Quản lý Admin, (2) Cấu hình AI (Gemini...), (3) Quản lý toàn bộ hệ thống.
   // =====================================================================
   // =====================================================================
-  // Module [Huấn luyện AI (Admin)] — "Bàn làm việc" dạng cây thư mục để Admin nạp tri thức nền
-  // dùng CHUNG cho mọi mô hình AI (Gemini/ChatGPT/Claude ở mọi tầng dự phòng). Lưu trữ:
+  // Module [Huấn luyện AI (Admin)] — "Bàn làm việc" dạng cây thư mục để Admin nạp tri thức nền cho
+  // "Chàng Nông dân Thông minh" (AI xem mục lục và tự đọc tài liệu cần — 08b-ai-knowledge.js); trường
+  // huongDanModule gắn tài liệu với module được hướng dẫn (08c-huong-dan-module.js). Lưu trữ:
   //   • system_knowledge/tree/{id} — metadata cây thư mục/tệp (Realtime Database, đồng bộ realtime)
   //   • system_knowledge_files/{id}_{tên tệp} — file GỐC (.docx/.xlsx/ảnh) trên Firebase Storage
   // (Ghi chú: hệ thống hiện tại dùng Firebase Realtime Database cho toàn bộ dữ liệu — nên module
@@ -1554,6 +1555,51 @@
     };
   }
 
+  // ---- 🎯 "Dùng để hướng dẫn module" (08c-huong-dan-module.js đọc trường huongDanModule) ----
+  function knModuleBadgeHtml(n){
+    const rieng = n.huongDanModule && hdTenModule(n.huongDanModule);
+    if(rieng) return ` <span class="kn-module-badge" title="Dùng để hướng dẫn module này">🎯 ${escapeHtml(rieng)}</span>`;
+    const keThua = hdModuleCuaNode(state.knowledgeTree||{}, n);
+    if(keThua && hdTenModule(keThua)) return ` <span class="kn-module-badge kn-module-badge-ke" title="Theo thư mục cha">🎯 ${escapeHtml(hdTenModule(keThua))} (theo thư mục)</span>`;
+    return '';
+  }
+  function knOpenModulePicker(id){
+    const node = state.knowledgeTree[id];
+    if(!node || !isAdmin()) return;
+    const keThua = node.parentId ? hdModuleCuaNode(state.knowledgeTree||{}, state.knowledgeTree[node.parentId]||{}) : '';
+    const opt = (obj)=> Object.entries(obj).map(([k,t])=> `<option value="${k}" ${node.huongDanModule===k?'selected':''}>${escapeHtml(t)}</option>`).join('');
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-bg';
+    wrap.innerHTML = `
+      <div class="modal" style="max-width:520px;" role="dialog" aria-modal="true" aria-label="Chọn module được hướng dẫn">
+        <div class="modal-body">
+          <h3 style="margin-top:0;">🎯 Dùng để hướng dẫn module</h3>
+          <p class="sub" style="margin-top:0;">${node.type==='folder' ? `Thư mục "<b>${escapeHtml(node.name)}</b>" — mọi tệp bên trong (kể cả thư mục con) sẽ được dùng để hướng dẫn module chọn dưới đây, trừ tệp tự chọn module khác.` : `Tệp "<b>${escapeHtml(node.name)}</b>".`}</p>
+          <select id="kn-module-select" style="width:100%;">
+            <option value="">${keThua && hdTenModule(keThua) ? `(Không chọn riêng — đang theo thư mục cha: ${escapeHtml(hdTenModule(keThua))})` : '(Không dùng để hướng dẫn module nào)'}</option>
+            <optgroup label="Module đã hoàn thiện">${opt(HD_MODULE_XONG)}</optgroup>
+            <optgroup label="Module đang nâng cấp (soạn trước, dùng khi module xong)">${opt(HD_MODULE_DANG_LAM)}</optgroup>
+          </select>
+          <div style="display:flex; gap:10px; margin-top:14px;">
+            <button class="btn btn-ghost" id="kn-module-cancel" style="flex:1;">Huỷ</button>
+            <button class="btn btn-primary" id="kn-module-save" style="flex:1;">💾 Lưu</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+    const close = ()=> wrap.remove();
+    wrap.addEventListener('click', e=>{ if(e.target===wrap) close(); });
+    wrap.querySelector('#kn-module-cancel').onclick = close;
+    wrap.querySelector('#kn-module-save').onclick = async ()=>{
+      const v = wrap.querySelector('#kn-module-select').value || null;
+      try{
+        await rtdb.ref(`system_knowledge/tree/${id}`).update({ huongDanModule: v, updatedAt:new Date().toISOString() });
+        close();
+        showToast(v ? `Đã gắn: hướng dẫn module "${hdTenModule(v)}".` : 'Đã bỏ gắn module.');
+      }catch(e){ alert('Không lưu được: ' + (e && e.message || e)); }
+    };
+  }
+
   // =====================================================================
   // Module [Huấn luyện AI (Admin)] — "Bàn làm việc" dạng cây thư mục
   // =====================================================================
@@ -1570,7 +1616,8 @@
       <div class="panel">
         <div class="panel-head"><h3>🧠 Huấn luyện AI — Kho tri thức nền dùng chung</h3></div>
         <div class="panel-body">
-          <p class="sub" style="margin-top:0;">Toàn bộ nội dung văn bản / Word / Excel / mô tả ảnh trong kho này sẽ được <b>tự động nạp kèm</b> vào mọi cuộc trò chuyện của "Chàng Nông dân Thông minh" — dùng chung cho mọi model AI (Gemini, ChatGPT, Claude...) ở mọi tầng dự phòng.</p>
+          <p class="sub" style="margin-top:0;">Đây là tri thức nền của "Chàng Nông dân Thông minh": khi trò chuyện, AI xem mục lục kho này và <b>tự đọc đúng tài liệu cần</b> để trả lời (văn bản, nội dung trích từ Word/Excel, mô tả ảnh).</p>
+          <p class="sub" style="margin-top:0;">🎯 <b>Hướng dẫn sử dụng từng module:</b> bấm nút "🎯 Module" ở một thư mục hoặc tệp để chọn module mà nó hướng dẫn. Gắn ở thư mục thì mọi tệp bên trong tự tính theo. Khi người dùng bấm "💬 Hướng dẫn sử dụng module … bằng cách chat với AI" ở module đó, AI đọc sẵn các tài liệu này để chỉ dẫn.</p>
 
           ${!state.knowledgeTrashOpen? `
           <div class="toolbar" style="flex-wrap:wrap;">
@@ -1601,6 +1648,7 @@
                   <td>${n.type==='folder' && !state.knowledgeTrashOpen? `<span class="link-btn" data-kn-open-folder="${n.id}">${escapeHtml(n.name)}</span>`
                       : (n.type==='file' && !state.knowledgeTrashOpen? `<span class="link-btn" data-kn-open-file="${n.id}">${escapeHtml(n.name)}</span>` : escapeHtml(n.name))}
                     ${n.storageUrl? ` <a href="${n.storageUrl}" target="_blank" rel="noopener" class="sub" style="font-size:11px;">(tệp gốc)</a>` : ''}
+                    ${knModuleBadgeHtml(n)}
                   </td>
                   <td class="sub">${n.type==='folder'? 'Thư mục' : knFileKindLabel(n.fileKind)}</td>
                   <td class="sub" style="white-space:nowrap;">${n.updatedAt? new Date(n.updatedAt).toLocaleString('vi-VN') : ''}</td>
@@ -1609,6 +1657,7 @@
                       <button class="btn btn-ghost btn-sm" data-kn-restore="${n.id}">Khôi phục</button>
                       <button class="btn btn-ghost btn-sm" data-kn-purge="${n.id}" style="color:var(--red);">Xoá vĩnh viễn</button>
                     ` : `
+                      <button class="btn btn-ghost btn-sm" data-kn-module="${n.id}" title="Chọn module mà thư mục/tệp này hướng dẫn">🎯 Module</button>
                       <button class="btn btn-ghost btn-sm" data-kn-rename="${n.id}">Đổi tên</button>
                       <button class="btn btn-ghost btn-sm" data-kn-delete="${n.id}" style="color:var(--red);">Xoá vào thùng rác</button>
                     `}
@@ -1675,6 +1724,7 @@
       const name = prompt('Đổi tên thành:', node? node.name : '');
       if(name && name.trim()) await knRenameNode(btn.dataset.knRename, name);
     });
+    el.querySelectorAll('[data-kn-module]').forEach(btn=> btn.onclick = ()=> knOpenModulePicker(btn.dataset.knModule));
     el.querySelectorAll('[data-kn-delete]').forEach(btn=> btn.onclick = ()=> knSoftDeleteNode(btn.dataset.knDelete));
     el.querySelectorAll('[data-kn-restore]').forEach(btn=> btn.onclick = ()=> knRestoreNode(btn.dataset.knRestore));
     el.querySelectorAll('[data-kn-purge]').forEach(btn=> btn.onclick = ()=> knPurgeNode(btn.dataset.knPurge));
@@ -1961,7 +2011,7 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
     ghi_chu_tieu_hoa:'Ghi chú (sắp xếp)', khao_sat_soan:'Khảo sát — soạn', khao_sat_tom_tat:'Khảo sát — tóm tắt',
     lich_cong_tac:'Lịch công tác', them_nhanh_hoi_vien:'Thêm nhanh hội viên', them_nhanh_vay:'Thêm nhanh sổ vay',
     thu_chi_noi_bo:'Thu chi nội bộ', tap_huan_soan_bai:'Tập huấn — soạn bài', tap_huan_ra_de:'Tập huấn — ra đề',
-    tap_huan_gop_y:'Tập huấn — góp ý', tap_huan_ocr:'Tập huấn — đọc ảnh', tap_huan_tro_giang:'Tập huấn — trợ giảng (cán bộ xem thử)',
+    tap_huan_gop_y:'Tập huấn — góp ý', huong_dan_module:'Hướng dẫn sử dụng module', tap_huan_ocr:'Tập huấn — đọc ảnh', tap_huan_tro_giang:'Tập huấn — trợ giảng (cán bộ xem thử)',
   };
   const AI_O_HAN_MUC = [
     { k:'soLuot', ten:'Số lượt hỏi AI / người / ngày', buoc:1 },
@@ -2179,33 +2229,6 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
       listEl.querySelectorAll('[data-adm-trash]').forEach(btn=> btn.onclick = (e)=>{ e.stopPropagation(); adminDeleteWardToTrash(btn.dataset.admTrash); });
     }
     loadSystemWardsIndex().then(renderWardsList);
-  }
-
-  function renderGuideTab(el){
-    el.innerHTML = `
-      <div class="panel">
-        <div class="panel-head"><h3>📖 Hướng dẫn sử dụng</h3></div>
-        <div class="panel-body">
-          <div class="guide-notice">
-            <div class="guide-notice-ico">🚧</div>
-            <div>
-              <b>Tính năng đang nâng cấp</b>
-              <p>Phần hướng dẫn hiện chưa có nội dung. Đồng chí thông cảm, app vẫn đang trong quá trình xây dựng.</p>
-            </div>
-          </div>
-          <div class="guide-plan">
-            <h4>Hướng đi sắp tới của phần Hướng dẫn</h4>
-            <p><b>Module này nhiều khả năng sẽ được xoá bỏ.</b> Lý do: một cuốn cẩm nang dày đặt ở một góc riêng thì hiếm ai chịu đọc, mà đọc xong quay lại module cũng đã quên mất nửa phần.</p>
-            <p>Thay vào đó, hướng dẫn sẽ được đưa <b>vào thẳng từng module</b>: mỗi module có một nút hướng dẫn riêng, bấm vào là AI agent trò chuyện trực tiếp với đồng chí ngay tại đó.</p>
-            <p>Cách này có ba cái lợi rõ rệt:</p>
-            <ul>
-              <li><b>Đúng ngữ cảnh</b> — AI biết đồng chí đang đứng ở module nào, đang làm dở việc gì, nên hướng dẫn đúng thứ đang cần chứ không bắt đọc lan man.</li>
-              <li><b>Kèm một kèm một</b> — đồng chí hỏi tới đâu AI giảng tới đó, chưa hiểu thì hỏi lại, hỏi bao nhiêu lần cũng được.</li>
-              <li><b>Trực quan</b> — AI chỉ rõ bấm nút nào, điền ô nào, thay vì mô tả bằng chữ rồi để đồng chí tự mò.</li>
-            </ul>
-          </div>
-        </div>
-      </div>`;
   }
 
   function renderAboutTab(el){
