@@ -124,12 +124,14 @@
     _aiChatOpen:false,
     _aiAddMenuOpen:false,      // dropdown "THÊM THÀNH PHẦN" đang mở hay không
     aiPendingAttachments:[],   // [{name, mimeType, base64}] — tệp/ảnh đã chọn, chờ gửi kèm tin nhắn tiếp theo
+    aiTheChon:[],              // [{ma, ten, laThuMuc}] — tài liệu đã gắn thẻ, gửi kèm tin nhắn tiếp theo (08b-ai-knowledge.js)
     aiWebSearchOn:false,       // bật/tắt chế độ tìm kiếm web (Google Search grounding) cho các tin nhắn tiếp theo
     _aiMicListening:false,     // đang thu âm giọng nói hay không
     _aiBubbleEditingIndex:null,   // index tin nhắn người dùng đang được sửa (null = không sửa)
     // ---- Module [Tạo bài Tuyên truyền] — bản sao kiến trúc Chat AI, vai biên tập viên tuyên truyền ----
     propagandaChats:[], propagandaActiveChatId:null, propagandaSending:false,
     propagandaPendingAttachments:[], propagandaWebSearchOn:false, _propagandaMicListening:false,
+    propagandaTheChon:[],
     _propagandaAddMenuOpen:false, _propagandaSuggestMenuOpen:false,
     _propagandaBubbleEditingIndex:null,
     _propagandaChatsLoaded:false, _pgOutsideClickBound:false,
@@ -140,7 +142,6 @@
     knowledgeTrashOpen:false,
     knowledgeEditingId:null,   // id file văn bản đang mở trong khung soạn thảo (null = không mở)
     knowledgeUploading:false,
-    _systemKnowledgeCache:null, _systemKnowledgeCacheAt:0, // bộ nhớ đệm "Bối cảnh tri thức" cho AI
     // ---- Công cụ văn phòng ----
     _navGroupOpen:{},  // menu thả xuống "Công cụ văn phòng" ở khung menu trái đang mở hay không
     _officeAppOpen:null,    // null | 'Docs' | 'Sheets' | 'Slides' — overlay toàn màn hình đang mở
@@ -160,7 +161,6 @@
     quickNoteStoppedConfirm:false, // đang hỏi "có muốn đưa thẳng vào ghi chú không" sau khi Dừng
     _qnDraftText:'', _qnDraftCaptureSuppressed:false,
     _qnInFlightText:'', _qnInFlightFiles:[], _qnInFlightParentId:null,
-    _quickNoteCache:null, _quickNoteCacheAt:0,
     // ---- Drive Hub (metadata của app; file Google Drive chỉ là liên kết) ----
     driveSpace:'personal',       // 'personal' | 'shared'
     driveResources:{},

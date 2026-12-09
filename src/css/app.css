@@ -1989,3 +1989,12 @@ body.tnp-lock{overflow:hidden;}
   .bt-letter .bt-letter-body{padding:14px 16px 4px; font-size:15px;}
   .bt-letter-band{border-radius:0;}
 }
+
+  /* Gắn thẻ tài liệu cho AI + dòng "Chàng đã đọc" (08b-ai-knowledge.js) */
+  .ai-tag-chip{ background:#e3f2fd; border-color:#64b5f6; color:#0d47a1; }
+  .ai-da-doc{ margin-top:8px; padding-top:6px; border-top:1px dashed var(--line); font-size:12.5px; color:var(--ink); opacity:.72; }
+  .ai-tag-modal{ max-width:640px; width:100%; }
+  .ai-tag-list{ max-height:55vh; overflow:auto; border:1px solid var(--line); border-radius:10px; padding:4px 0; }
+  .ai-tag-row{ display:flex; align-items:flex-start; gap:8px; padding:7px 10px; cursor:pointer; font-size:14px; }
+  .ai-tag-row:hover{ background:var(--paper-2); }
+  .ai-tag-row input{ margin-top:3px; flex-shrink:0; }

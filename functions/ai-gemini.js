@@ -244,6 +244,9 @@ function kiemTraYeuCau(than) {
     suyNghi: than.suyNghi === "thap" ? "thap" : "tat",
     maxOutputTokens: Math.min(Math.max(maxOut, 256), gh.maxOutputTokensTran),
     stream: than.stream !== false,
+    // Lượt gửi lại kết quả công cụ (AI vừa xin đọc tài liệu) thuộc CÙNG một câu hỏi của người dùng:
+    // không tính thêm vào số lượt, nhưng token vẫn được tính đầy đủ.
+    laLuotCongCu: contents[contents.length - 1].parts.some((p) => p.functionResponse),
     // Ước lượng thô token gửi lên (để chặn trước khi gọi): chữ tiếng Việt ~3 ký tự/token.
     uocTokenGuiLen: Math.ceil(tongKyTu / 3),
   };
@@ -294,11 +297,11 @@ function tinhChiPhi(usage, soLanTimKiem) {
   );
 }
 
-async function ghiHanMuc(nguoiDung, action, usage, usd) {
+async function ghiHanMuc(nguoiDung, action, usage, usd, laLuotCongCu) {
   const { docNgay, docNguoi } = refHanMuc(nguoiDung.uid);
   const inc = admin.firestore.FieldValue.increment;
   const congDon = {
-    soLuot: inc(1),
+    soLuot: inc(laLuotCongCu ? 0 : 1),
     tokenGuiLen: inc(usage.tokenGuiLen),
     tokenDaCache: inc(usage.tokenDaCache),
     tokenTraVe: inc(usage.tokenTraVe),
@@ -308,7 +311,7 @@ async function ghiHanMuc(nguoiDung, action, usage, usd) {
   try {
     await Promise.all([
       docNgay.set(congDon, { merge: true }),
-      docNguoi.set({ ...congDon, email: nguoiDung.email, theoTinhNang: { [action]: inc(1) } }, { merge: true }),
+      docNguoi.set({ ...congDon, email: nguoiDung.email, theoTinhNang: { [action]: inc(laLuotCongCu ? 0 : 1) } }, { merge: true }),
     ]);
   } catch (e) {
     console.error("[aiGemini] Không ghi được bộ đếm hạn mức:", e);
@@ -501,13 +504,13 @@ async function xuLy(req, res) {
     } catch (e) {
       // Đứt giữa chừng: vẫn tính phí theo ước lượng để không ai lách hạn mức bằng cách huỷ giữa chừng.
       await ghiHanMuc(nguoiDung, yc.action, { tokenGuiLen: yc.uocTokenGuiLen, tokenDaCache: 0, tokenTraVe: 0 },
-        tinhChiPhi({ tokenGuiLen: yc.uocTokenGuiLen, tokenDaCache: 0, tokenTraVe: 0 }, 0));
+        tinhChiPhi({ tokenGuiLen: yc.uocTokenGuiLen, tokenDaCache: 0, tokenTraVe: 0 }, 0), yc.laLuotCongCu);
       throw huy.signal.aborted ? new LoiCoMa(499, "DA_HUY", "Đã huỷ.") : e;
     }
 
     const usage = kq.usageGoc ? usageTuGoc(kq.usageGoc) : { tokenGuiLen: yc.uocTokenGuiLen, tokenDaCache: 0, tokenTraVe: Math.ceil(kq.text.length / 3) };
     const usd = tinhChiPhi(usage, kq.soLanTimKiem);
-    await ghiHanMuc(nguoiDung, yc.action, usage, usd);
+    await ghiHanMuc(nguoiDung, yc.action, usage, usd, yc.laLuotCongCu);
     console.log(`[aiGemini] ${nguoiDung.uid} ${yc.action} gửi=${usage.tokenGuiLen} cache=${usage.tokenDaCache} trả=${usage.tokenTraVe} usd=${usd.toFixed(5)} lý do=${kq.lyDo || "-"}`);
 
     if (!kq.text.trim() && !kq.goiCongCu.length) {

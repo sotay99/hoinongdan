@@ -1017,11 +1017,13 @@
     const addMenuHtml = state._propagandaAddMenuOpen ? `<div class="ai-add-menu">
         <div class="ai-add-opt" data-pg-add="image">🖼️ Tải ảnh lên</div>
         <div class="ai-add-opt" data-pg-add="file">📄 Tải tài liệu lên</div>
+        <div class="ai-add-opt" data-pg-add="tag">🏷️ Gắn tài liệu (Tri thức / Trung tâm dữ liệu)</div>
         <div class="ai-add-opt${state._pgMic2Listening?' ai-add-opt-disabled':''}" data-pg-add="mic">🎤 ${state._pgMicListening? '✅ Đang nghe — bấm để dừng' : 'Vừa nói vừa ra chữ'}</div>
         <div class="ai-add-opt${state._pgMicListening?' ai-add-opt-disabled':''}" data-pg-add="mic2">🎙️ ${state._pgMic2Listening? '✅ Đang nghe — bấm để dừng' : 'Nói xong mới ra chữ'}</div>
       </div>` : '';
-    const attachRowHtml = state.propagandaPendingAttachments.length ? `<div class="ai-attach-row">
+    const attachRowHtml = (state.propagandaPendingAttachments.length || (state.propagandaTheChon||[]).length) ? `<div class="ai-attach-row">
         ${state.propagandaPendingAttachments.map((a,i)=>`<span class="ai-attach-chip">📎 ${escapeHtml(a.name)} <button data-pg-attach-remove="${i}">✕</button></span>`).join('')}
+        ${aiTheChoHtml(state.propagandaTheChon, 'data-pg-tag-remove')}
       </div>` : '';
     return `
       <div class="ai-sidebar ${state._pgSidebarCollapsed?'collapsed':''}" id="pg-sidebar">
@@ -1071,7 +1073,7 @@
     const attachHtml = m.attachments && m.attachments.length? `<div class="ai-bubble-attach">${m.attachments.map(a=>`<span class="ai-attach-chip">📎 ${escapeHtml(a.name)}</span>`).join('')}</div>` : '';
     const bodyHtml = m.role==='assistant' ? renderMarkdownLite(m.text) : escapeHtml(m.text);
     return `<div class="ai-bubble-wrap ${m.role}">
-      <div class="ai-bubble ${m.role}">${bodyHtml}${attachHtml}</div>
+      <div class="ai-bubble ${m.role}">${bodyHtml}${attachHtml}${aiTheTinNhanHtml(m)}</div>
       <div class="ai-bubble-actions">
         ${m.role==='user'? `<button class="ai-bubble-act" data-pg-edit="${idx}" title="Sửa">✏️</button>` : ''}
         <button class="ai-bubble-act" data-pg-copy="${idx}" title="Sao chép">📋</button>
@@ -1259,10 +1261,16 @@
         e.stopPropagation();
         if(elx.dataset.pgAdd==='mic'){ state._propagandaAddMenuOpen = false; document.querySelector('#pg-add-btn .ai-add-menu')?.remove(); togglePgMic(); return; }
         if(elx.dataset.pgAdd==='mic2'){ state._propagandaAddMenuOpen = false; document.querySelector('#pg-add-btn .ai-add-menu')?.remove(); togglePgMic2(); return; }
+        if(elx.dataset.pgAdd==='tag'){
+          state._propagandaAddMenuOpen = false; document.querySelector('#pg-add-btn .ai-add-menu')?.remove();
+          aiMoChonTheTaiLieu(state.propagandaTheChon, (ds)=>{ state.propagandaTheChon = ds; aiVeLaiGiuChu('pg-input', renderPropagandaOverlay); });
+          return;
+        }
         triggerPropagandaFileInput(elx.dataset.pgAdd);
       });
     });
     el.querySelectorAll('[data-pg-attach-remove]').forEach(btn=> btn.onclick = ()=> removePropagandaAttachment(parseInt(btn.dataset.pgAttachRemove,10)));
+    el.querySelectorAll('[data-pg-tag-remove]').forEach(btn=> btn.onclick = (e)=>{ e.stopPropagation(); (state.propagandaTheChon||[]).splice(parseInt(btn.dataset.pgTagRemove,10),1); aiVeLaiGiuChu('pg-input', renderPropagandaOverlay); });
 
     const sendBtn = document.getElementById('pg-send-btn');
     const stopBtn = document.getElementById('pg-stop-btn');
@@ -1358,7 +1366,7 @@
     knowledgeListenerRef = rtdb.ref('system_knowledge/tree');
     knowledgeListenerRef.on('value', snap=>{
       state.knowledgeTree = (snap && snap.exists()) ? snap.val() : {};
-      state._systemKnowledgeCache = null; // dữ liệu vừa đổi -> làm mới bộ nhớ đệm ở lượt chat AI kế tiếp
+      aiKhoLamMoi(); // dữ liệu vừa đổi -> làm mới mục lục tài liệu của AI ở lượt chat sau
       if(state.activeTab==='knowledgeBase'){
         const mount = document.getElementById('content');
         if(mount) renderAdminKnowledgeTab(mount);
@@ -1495,46 +1503,6 @@
       const mountAfter = document.getElementById('content');
       if(mountAfter && state.activeTab==='knowledgeBase') renderAdminKnowledgeTab(mountAfter);
     }
-  }
-
-  // ---------------------------------------------------------------------
-  // Hàm bổ trợ NGẦM dùng CHUNG cho mọi model AI (mọi tầng dự phòng): quét toàn bộ file văn bản/
-  // Word/Excel/mô tả ảnh đang có trong kho tri thức system_knowledge/ và gộp thành 1 chuỗi lớn
-  // ("Bối cảnh tri thức") để nạp kèm System Instruction khi AI trả lời.
-  // ---------------------------------------------------------------------
-  async function getSystemKnowledge(){
-    try{
-      const snap = await rtdb.ref('system_knowledge/tree').get();
-      if(!snap || !snap.exists()) return '';
-      const nodes = snap.val();
-      function pathOf(n){
-        const parts = [n.name]; let p = n.parentId; let guard = 0;
-        while(p && nodes[p] && guard++ < 20){ parts.unshift(nodes[p].name); p = nodes[p].parentId; }
-        return parts.join(' / ');
-      }
-      const files = Object.values(nodes).filter(n=> n && n.type==='file' && !n.deleted && (n.content||'').trim());
-      if(!files.length) return '';
-      const MAX_CHARS = 60000; // giới hạn an toàn để không làm prompt quá dài/tốn phí
-      let combined = '';
-      for(const f of files){
-        const block = `\n\n===== [${pathOf(f)}] =====\n${f.content.trim()}`;
-        if((combined.length + block.length) > MAX_CHARS) break;
-        combined += block;
-      }
-      return combined.trim();
-    }catch(e){ console.error('Không tải được kho tri thức hệ thống (system_knowledge):', e); return ''; }
-  }
-  // Bản có bộ nhớ đệm (2 phút, hoặc làm mới ngay khi Admin vừa chỉnh sửa qua realtime listener ở
-  // trên) — tránh phải quét lại toàn bộ Firebase mỗi lần người dùng gửi 1 tin nhắn chat AI.
-  async function getSystemKnowledgeCached(){
-    const now = Date.now();
-    if(state._systemKnowledgeCache!=null && (now - state._systemKnowledgeCacheAt) < 120000){
-      return state._systemKnowledgeCache;
-    }
-    const text = await getSystemKnowledge();
-    state._systemKnowledgeCache = text;
-    state._systemKnowledgeCacheAt = now;
-    return text;
   }
 
   function knChildrenOf(parentId){
@@ -1733,52 +1701,6 @@
   // xoá. Phân quyền giờ do chính Trung tâm dữ liệu đảm nhiệm, chi tiết hơn
   // (Viewer / Commenter / Editor theo từng tài nguyên).
   // =====================================================================
-
-  // ---- Nguồn 2 cho "bộ não" AI: ghi chú cá nhân của CHÍNH người đang chat, đọc từ Trung tâm dữ liệu ----
-  // Gộp các node văn bản của 1 cây ghi chú thành 1 chuỗi tri thức — dùng chung cho cả nguồn
-  // Firebase (tài khoản Google) lẫn localStorage (Khách qua mã chưa đăng nhập).
-  function combineNotesNodesToText(nodes, labelPrefix){
-    function pathOf(n){
-      const parts=[n.name]; let p=n.parentId; let guard=0;
-      while(p && nodes[p] && guard++<20){ parts.unshift(nodes[p].name); p=nodes[p].parentId; }
-      return parts.join(' / ');
-    }
-    const files = Object.values(nodes||{}).filter(n=> n && n.type==='file' && !n.deleted && (n.content||'').trim());
-    if(!files.length) return '';
-    const MAX_CHARS = 40000;
-    let combined = '';
-    for(const f of files){
-      const block = `\n\n----- [${labelPrefix}: ${pathOf(f)}] -----\n${f.content.trim()}`;
-      if((combined.length + block.length) > MAX_CHARS) break;
-      combined += block;
-    }
-    return combined.trim();
-  }
-  async function getUserQuickNoteKnowledge(){
-    // Ghi chú giờ nằm trong Trung tâm dữ liệu (Bộ cá nhân), không còn cây riêng nữa —
-    // nên nguồn tri thức này đọc thẳng từ đó. Chưa đăng nhập Google thì Bộ cá nhân của
-    // Trung tâm dữ liệu chính là kho localStorage của trình duyệt, vẫn phải bốc đúng nguồn ấy.
-    const key = accountStorageKey();
-    if(!key){
-      try{
-        const local = lget(DRIVE_LOCAL_STORAGE_KEY, {});
-        return combineNotesNodesToText(local && typeof local==='object' ? local : {}, 'Ghi chú cá nhân (lưu tạm trên máy)');
-      }catch(e){ console.error('Không đọc được ghi chú cá nhân (local):', e); return ''; }
-    }
-    try{
-      const snap = await rtdb.ref(`users/${key}/drive_resources`).get();
-      if(!snap || !snap.exists()) return '';
-      return combineNotesNodesToText(snap.val(), 'Ghi chú cá nhân');
-    }catch(e){ console.error('Không tải được ghi chú cá nhân:', e); return ''; }
-  }
-  async function getUserQuickNoteKnowledgeCached(){
-    const now = Date.now();
-    if(state._quickNoteCache!=null && (now - state._quickNoteCacheAt) < 120000) return state._quickNoteCache;
-    const text = await getUserQuickNoteKnowledge();
-    state._quickNoteCache = text;
-    state._quickNoteCacheAt = now;
-    return text;
-  }
 
   // ---------------------------------------------------------------------
   // Pipeline "AI TIÊU HOÁ TRI THỨC" cho Ghi chú nhanh: gõ chữ / nói / tải ảnh-PDF / tải cả thư mục
