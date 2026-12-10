@@ -198,24 +198,38 @@ bấm "xem thử" vẫn đi đường `aiGemini` nên cần đăng nhập.
 3. Đóng liên kết bài đó trong app → học viên gửi tin nhắn thì thấy "Lớp tập huấn
    này hiện không mở, trợ giảng AI tạm nghỉ."
 
-### Bật App Check (tuỳ chọn, chống gọi máy chủ trợ giảng từ ngoài trang học)
+### App Check — cho MỌI lượt gọi AI (AI trong app + trợ giảng học viên)
 
-1. Google Cloud Console → **Security → reCAPTCHA** → **Create key**: loại
-   **Website**, tên miền `hoinongdan.sotay.org`, tắt "Use checkbox challenge" →
-   tạo. Chép **khoá trang (key ID)** — đây là khoá CÔNG KHAI, gửi Claude được.
-2. Firebase Console → **App Check** → **Apps** → chọn web app → **reCAPTCHA
-   Enterprise** → dán khoá ở bước 1 → **Save**. CHƯA bấm "Enforce".
-3. ĐÃ LÀM: khoá trang đã gắn vào `AI_APP_CHECK_SITE_KEY` trong
-   `src/js/app/08-ai-services.js` (tên miền đã khai: `hoinongdan.sotay.org`,
-   `congtachoinongdan.web.app`, `congtachoinongdan.firebaseapp.com`).
-4. Theo dõi: Cloud Run → dịch vụ `aitrogiang` → **Nhật ký**. Mỗi lượt có dòng
-   `[aiTroGiang] ... appCheck=hop_le|khong_co|sai ...`. Khi chưa bắt buộc, `khong_co`
-   và `sai` vẫn được cho qua (chỉ ghi nhật ký).
-5. Sau vài ngày, nếu học viên thật đều `appCheck=hop_le` → bật
-   `TRO_GIANG.batBuocAppCheck = true` trong `functions/ai-gemini.js`. Từ đó gọi
-   thiếu/sai App Check bị từ chối. Bản xem trước (`*--*.web.app`) không nằm trong
-   danh sách tên miền nên lúc đó trợ giảng trên bản xem trước sẽ không chạy — bình thường.
-6. KHÔNG bấm "Enforce" trong trang App Check của Firebase Console (sẽ chặn cả app).
+App Check chứng minh lượt gọi đến từ ĐÚNG trang của app trên một trình duyệt thật
+(reCAPTCHA Enterprise). Nó KHÔNG thay đăng nhập: AI trong app vẫn bắt buộc đăng nhập
+Google thật; App Check là lớp thứ hai.
+
+1. ĐÃ LÀM: tạo khoá reCAPTCHA Enterprise loại Website (tên miền `hoinongdan.sotay.org`,
+   `congtachoinongdan.web.app`, `congtachoinongdan.firebaseapp.com`), gắn vào Firebase
+   Console → App Check → web app. Khoá trang (CÔNG KHAI) nằm ở `AI_APP_CHECK_SITE_KEY`
+   trong `src/js/app/08-ai-services.js`.
+2. Trình duyệt: `callAI` (mọi tính năng AI) và `aiTroGiang` gửi kèm header
+   `X-Firebase-AppCheck`. Thư viện App Check chỉ tải khi có người dùng AI lần đầu; KHÔNG tự
+   làm mới mã chạy ngầm (chỉ xin mã khi gọi AI) để tiết kiệm lượt kiểm tra reCAPTCHA (gói
+   miễn phí ~10.000 lượt/tháng). Không lấy được mã trong 4 giây thì gửi không kèm mã.
+3. Máy chủ (`kiemTraAppCheck` trong `functions/ai-gemini.js`) có 2 công tắc trong hạn mức
+   (Firestore `ai_cau_hinh/han_muc`): `batBuocAppCheckAi`, `batBuocAppCheckTroGiang`.
+   - Tắt (mặc định) = **theo dõi**: thiếu/sai mã vẫn cho qua, chỉ đếm.
+   - Bật = **bắt buộc**: thiếu/sai mã bị chặn (401 `THIEU_APP_CHECK` / `APP_CHECK_SAI`,
+     người dùng được báo tải lại trang).
+   - Các thao tác quản trị (xem mức dùng, sửa hạn mức, bật/tắt công tắc) được MIỄN App Check
+     — để lỡ App Check trục trặc vẫn vào tắt được.
+4. Theo dõi: Cài đặt Admin → 🤖 AI → 📊 Xem mức dùng hôm nay → **🛡️ App Check** (số lượt
+   hợp lệ/thiếu mã/sai theo ngày, theo từng người; cả trợ giảng). Bộ đếm ở Firestore
+   `ai_usage_days/{ngày}.appCheck`, `ai_usage_days/{ngày}/users/{uid}.appCheck`,
+   `ai_tro_giang_days/{ngày}.appCheck`. Nhật ký Cloud Run cũng có `appCheck=hop_le|khong_co|sai`.
+5. Khi vài ngày liền gần như 100% hợp lệ → Admin tối cao bấm **🔒 Bật bắt buộc** ngay trên
+   app (có hiệu lực trong ~1 phút, không cần deploy). Có người dùng thật bị chặn → bấm
+   **🔓 Tắt bắt buộc**.
+6. Bản xem trước (`*--*.web.app`) không có trong danh sách tên miền nên không lấy được mã —
+   bình thường (bản xem trước cũng không đăng nhập được).
+7. KHÔNG bấm "Enforce" trong trang App Check của Firebase Console (nút đó áp lên cả
+   Database/Firestore/Storage, sẽ chặn cả app). Việc bắt buộc nằm trong code máy chủ.
 
 ---
 

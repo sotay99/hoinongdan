@@ -366,10 +366,48 @@ ${fileGenerationTrainingText()}`;
     if(!xong) throw aiLoi('LOI_KET_NOI', 'Kết nối với máy chủ AI bị ngắt giữa chừng. Đồng chí thử lại nhé.');
     return { text: full.trim(), parts, xong };
   }
+  // App Check — mã chứng minh yêu cầu đến từ ĐÚNG trang của app trên một trình duyệt thật (reCAPTCHA
+  // Enterprise). Gửi kèm MỌI lượt gọi AI (aiGemini lẫn aiTroGiang); máy chủ đếm/kiểm theo công tắc Admin
+  // tối cao bật trong Cài đặt Admin → 🤖 AI. Khoá trang (site key) là khoá CÔNG KHAI, được phép nằm trong mã.
+  // Xem docs/ai-gemini-huong-dan.md.
+  const AI_APP_CHECK_SITE_KEY = '6LfNMUMuAAAAAKGCFKABWmUe08ZZpF_BnGWOKzRu';
+  let aiAppCheckSanSang = null;
+  function aiBatAppCheck(){
+    if(!aiAppCheckSanSang){
+      aiAppCheckSanSang = (async ()=>{
+        // Thư viện App Check chỉ tải khi có người dùng AI lần đầu — không thêm thẻ script vào index.html,
+        // không làm nặng lúc mở app.
+        if(typeof firebase.appCheck!=='function'){
+          await new Promise((ok, loi)=>{
+            const sc = document.createElement('script');
+            sc.src = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check-compat.js';
+            sc.onload = ok; sc.onerror = loi;
+            document.head.appendChild(sc);
+          });
+        }
+        // Tham số thứ 2 = false: KHÔNG tự làm mới mã chạy ngầm — chỉ xin mã khi thật sự gọi AI (mã còn hạn
+        // thì dùng lại), để không tốn lượt kiểm tra reCAPTCHA của người mở app cả ngày mà không dùng AI.
+        firebase.appCheck().activate(new firebase.appCheck.ReCaptchaEnterpriseProvider(AI_APP_CHECK_SITE_KEY), false);
+      })();
+      aiAppCheckSanSang.catch(()=>{ aiAppCheckSanSang = null; });
+    }
+    return aiAppCheckSanSang;
+  }
+  async function aiLayTokenAppCheck(){
+    if(!AI_APP_CHECK_SITE_KEY || typeof firebase==='undefined') return '';
+    try{
+      await aiBatAppCheck();
+      // Tối đa 4 giây: tên miền lạ (bản xem trước) hoặc mạng chậm thì gửi không kèm mã, không bắt người dùng
+      // chờ — lúc chưa bắt buộc máy chủ vẫn trả lời, lúc đã bắt buộc máy chủ báo tải lại trang.
+      const r = await Promise.race([firebase.appCheck().getToken(false), new Promise(ok=> setTimeout(()=> ok(null), 4000))]);
+      return (r && r.token) || '';
+    }catch(e){ console.warn('[AI] Không lấy được mã App Check:', e); return ''; }
+  }
   async function callAI(messages, opts, onDelta){
     opts = opts || {};
     if(!aiCoTheDung()) throw aiLoi('CAN_DANG_NHAP', AI_CAN_DANG_NHAP);
     const user = auth.currentUser;
+    const choAppCheck = aiLayTokenAppCheck(); // xin song song với ID token, không làm chậm thêm
     let token;
     try{ token = await user.getIdToken(); }
     catch(e){ throw aiLoi('CAN_DANG_NHAP', 'Phiên đăng nhập đã hết hạn. Đồng chí đăng nhập lại rồi thử lại nhé.'); }
@@ -392,11 +430,14 @@ ${fileGenerationTrainingText()}`;
       stream: true,
     };
 
+    const headers = { 'Content-Type':'application/json', 'Authorization':'Bearer ' + token };
+    const appCheck = await choAppCheck;
+    if(appCheck) headers['X-Firebase-AppCheck'] = appCheck;
     let res;
     try{
       res = await fetch(AI_MAY_CHU_URL, {
         method:'POST',
-        headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token },
+        headers,
         body: JSON.stringify(body),
         signal: opts.signal,
       });
@@ -407,7 +448,8 @@ ${fileGenerationTrainingText()}`;
     if(!res.ok){
       let data = null;
       try{ data = await res.json(); }catch(e){}
-      if(res.status === 401) throw aiLoi('CAN_DANG_NHAP', (data && data.loi) || AI_CAN_DANG_NHAP);
+      // 401 gồm cả chưa đăng nhập (CAN_DANG_NHAP) lẫn thiếu/sai App Check (THIEU_APP_CHECK, APP_CHECK_SAI).
+      if(res.status === 401) throw aiLoi((data && data.ma) || 'CAN_DANG_NHAP', (data && data.loi) || AI_CAN_DANG_NHAP);
       throw aiLoi((data && data.ma) || ('HTTP_' + res.status), (data && data.loi) || `Máy chủ AI báo lỗi (${res.status}). Đồng chí thử lại sau ít phút nhé.`);
     }
 
@@ -433,31 +475,6 @@ ${fileGenerationTrainingText()}`;
   // Trình duyệt KHÔNG gửi lời dặn hệ thống: máy chủ tự đọc bài tập huấn và tự dựng. Chỉ gửi mã bài,
   // mã học viên, vài thông tin xưng hô/tiến độ và các lượt trò chuyện bằng chữ.
   const AI_TRO_GIANG_URL = 'https://asia-southeast1-congtachoinongdan.cloudfunctions.net/aiTroGiang';
-  // App Check (chống gọi máy chủ trợ giảng từ ngoài trang học): khoá trang (site key) reCAPTCHA
-  // Enterprise — khoá CÔNG KHAI, được phép nằm trong mã. Xem docs/ai-gemini-huong-dan.md.
-  const AI_APP_CHECK_SITE_KEY = '6LfNMUMuAAAAAKGCFKABWmUe08ZZpF_BnGWOKzRu';
-  let aiAppCheckDaBat = false;
-  async function aiLayTokenAppCheck(){
-    if(!AI_APP_CHECK_SITE_KEY || typeof firebase==='undefined') return '';
-    try{
-      // Thư viện App Check chỉ tải khi cần (trang học viên), không thêm thẻ script vào index.html.
-      if(typeof firebase.appCheck!=='function'){
-        await new Promise((ok, loi)=>{
-          const sc = document.createElement('script');
-          sc.src = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check-compat.js';
-          sc.onload = ok; sc.onerror = loi;
-          document.head.appendChild(sc);
-        });
-      }
-      if(!aiAppCheckDaBat){
-        firebase.appCheck().activate(new firebase.appCheck.ReCaptchaEnterpriseProvider(AI_APP_CHECK_SITE_KEY), true);
-        aiAppCheckDaBat = true;
-      }
-      // Tối đa 4 giây: tên miền lạ (bản xem trước) hoặc mạng chậm thì bỏ qua, không bắt học viên chờ.
-      const r = await Promise.race([firebase.appCheck().getToken(false), new Promise(ok=> setTimeout(()=> ok(null), 4000))]);
-      return (r && r.token) || '';
-    }catch(e){ console.warn('[Trợ giảng] Không lấy được mã App Check:', e); return ''; }
-  }
   async function aiTroGiang(maKhoa, maHocVien, hocVien, luot, signal, onDelta){
     const headers = { 'Content-Type':'application/json' };
     const appCheck = await aiLayTokenAppCheck();

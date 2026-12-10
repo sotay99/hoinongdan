@@ -19,6 +19,8 @@
 // HỢP ĐỒNG GỌI (POST, JSON)
 // ---------------------------------------------------------------------------
 // Header:  Authorization: Bearer <Firebase ID token>   (BẮT BUỘC — chưa đăng nhập là bị chặn)
+//          X-Firebase-AppCheck: <mã App Check>          (theo dõi; BẮT BUỘC khi Admin tối cao bật
+//                                                        "Bắt buộc App Check — AI trong app")
 // Thân:
 //   action          chuỗi ngắn [a-z0-9_], tên tính năng gọi (chat, tuyen_truyen, khao_sat...)
 //                   — chỉ để ghi log/thống kê, không đổi cách xử lý.
@@ -47,6 +49,7 @@
 // ---------------------------------------------------------------------------
 // ai_usage_days/{YYYY-MM-DD}                 → tổng toàn hệ thống trong ngày
 // ai_usage_days/{YYYY-MM-DD}/users/{uid}     → từng người trong ngày
+//   (mỗi tài liệu có thêm appCheck: { hop_le, khong_co, sai } — số lượt theo kết quả App Check)
 // Ngày tính theo giờ Việt Nam. Firestore để luật mặc định "cấm mọi trình
 // duyệt" — chỉ máy chủ (Admin SDK) đọc/ghi được, nên người dùng không thể tự
 // xoá số đếm của mình. Lý do không dùng Realtime Database: luật của nó hiện
@@ -109,7 +112,12 @@ const HAN_MUC_MAC_DINH = {
   tokenTraVe: CAU_HINH.moiNguoi.tokenTraVe,
   nganSachUsdMoiNgay: CAU_HINH.nganSachUsdMoiNgay,
   troGiangUsdMoiNgay: 0.3,
+  // Công tắc bắt buộc App Check (Admin tối cao bật/tắt trên app, có hiệu lực trong ~1 phút).
+  // false = chỉ THEO DÕI (đếm lượt hợp lệ/thiếu/sai, vẫn cho qua); true = chặn yêu cầu thiếu/sai.
+  batBuocAppCheckAi: false,
+  batBuocAppCheckTroGiang: false,
 };
+const HAN_MUC_CONG_TAC = ["batBuocAppCheckAi", "batBuocAppCheckTroGiang"];
 const HAN_MUC_KHOANG = {
   soLuot: [1, 2000],
   tokenGuiLen: [10000, 20000000],
@@ -120,6 +128,7 @@ const HAN_MUC_KHOANG = {
 function chuanHoaHanMuc(raw) {
   const out = {};
   Object.keys(HAN_MUC_MAC_DINH).forEach((k) => {
+    if (HAN_MUC_CONG_TAC.includes(k)) { out[k] = raw && raw[k] === true; return; }
     const v = Number(raw && raw[k]);
     const [lo, hi] = HAN_MUC_KHOANG[k];
     out[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : HAN_MUC_MAC_DINH[k];
@@ -128,8 +137,8 @@ function chuanHoaHanMuc(raw) {
   return out;
 }
 let boNhoHanMuc = { giaTri: null, luc: 0 };
-async function layHanMuc() {
-  if (boNhoHanMuc.giaTri && Date.now() - boNhoHanMuc.luc < 60000) return boNhoHanMuc.giaTri;
+async function layHanMuc(boQuaBoNho) {
+  if (!boQuaBoNho && boNhoHanMuc.giaTri && Date.now() - boNhoHanMuc.luc < 60000) return boNhoHanMuc.giaTri;
   let raw = {};
   try {
     const snap = await admin.firestore().collection("ai_cau_hinh").doc("han_muc").get();
@@ -508,7 +517,7 @@ async function xuLy(req, res) {
   // Authorization (không dùng cookie) — trang lạ không lấy được token của người dùng.
   res.set("Access-Control-Allow-Origin", "*");
   res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.set("Access-Control-Allow-Headers", "authorization, content-type");
+  res.set("Access-Control-Allow-Headers", "authorization, content-type, x-firebase-appcheck");
   res.set("Access-Control-Max-Age", "3600");
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
   if (req.method !== "POST") {
@@ -531,6 +540,10 @@ async function xuLy(req, res) {
       res.status(200).json(await xuLyQuanTri(nguoiDung, req.body));
       return;
     }
+    // App Check: các thao tác quản trị ở trên được MIỄN (không tốn token, chỉ Admin dùng được) — để lỡ
+    // App Check trục trặc thì Admin tối cao vẫn vào tắt được công tắc bắt buộc.
+    const hmAc = await layHanMuc();
+    const appCheck = await kiemTraAppCheck(req, hmAc.batBuocAppCheckAi, "aiGemini", (kq) => demAppCheck(kq, nguoiDung));
     yc = kiemTraYeuCau(req.body);
     await kiemTraHanMuc(nguoiDung.uid, yc.uocTokenGuiLen);
 
@@ -557,7 +570,7 @@ async function xuLy(req, res) {
     const usage = kq.usageGoc ? usageTuGoc(kq.usageGoc) : { tokenGuiLen: yc.uocTokenGuiLen, tokenDaCache: 0, tokenTraVe: Math.ceil(kq.text.length / 3) };
     const usd = tinhChiPhi(usage, kq.soLanTimKiem);
     await ghiHanMuc(nguoiDung, yc.action, usage, usd, yc.laLuotCongCu);
-    console.log(`[aiGemini] ${nguoiDung.uid} ${yc.action} gửi=${usage.tokenGuiLen} cache=${usage.tokenDaCache} trả=${usage.tokenTraVe} usd=${usd.toFixed(5)} lý do=${kq.lyDo || "-"}`);
+    console.log(`[aiGemini] ${nguoiDung.uid} ${yc.action} appCheck=${appCheck} gửi=${usage.tokenGuiLen} cache=${usage.tokenDaCache} trả=${usage.tokenTraVe} usd=${usd.toFixed(5)} lý do=${kq.lyDo || "-"}`);
 
     if (!kq.text.trim() && !kq.goiCongCu.length) {
       const biChan = kq.biChan || kq.lyDo === "SAFETY" || kq.lyDo === "PROHIBITED_CONTENT";
@@ -618,7 +631,9 @@ async function xuLyQuanTri(nguoiDung, than) {
 
   if (than.loai === "sua_han_muc") {
     if (vaiTro !== "sieu") throw new LoiCoMa(403, "KHONG_CO_QUYEN", "Chỉ Admin tối cao mới sửa được hạn mức AI.");
-    const moi = chuanHoaHanMuc({ ...(await layHanMuc()), ...(than.hanMuc || {}) });
+    // Đọc THẲNG Firestore (bỏ bộ nhớ đệm 60 giây): instance này có thể đang giữ bản cũ — gộp vào bản cũ
+    // sẽ âm thầm ghi đè công tắc/hạn mức vừa được sửa qua instance khác.
+    const moi = chuanHoaHanMuc({ ...(await layHanMuc(true)), ...(than.hanMuc || {}) });
     await db.collection("ai_cau_hinh").doc("han_muc").set({ ...moi, suaBoi: nguoiDung.email, suaLuc: admin.firestore.FieldValue.serverTimestamp() });
     boNhoHanMuc = { giaTri: moi, luc: Date.now() };
     console.log(`[aiGemini] ${nguoiDung.email} sửa hạn mức AI:`, JSON.stringify(moi));
@@ -638,17 +653,18 @@ async function xuLyQuanTri(nguoiDung, than) {
   ]);
   const tong = snapNgay.exists ? snapNgay.data() : {};
   const tg = snapTroGiang.exists ? snapTroGiang.data() : {};
+  const ac = (x) => ({ hop_le: (x && x.hop_le) || 0, khong_co: (x && x.khong_co) || 0, sai: (x && x.sai) || 0 });
   return {
     ngay,
     vaiTro,
     hanMuc: await layHanMuc(),
-    tong: { soLuot: tong.soLuot || 0, tokenGuiLen: tong.tokenGuiLen || 0, tokenDaCache: tong.tokenDaCache || 0, tokenTraVe: tong.tokenTraVe || 0, usd: lam(tong.usd) },
+    tong: { soLuot: tong.soLuot || 0, tokenGuiLen: tong.tokenGuiLen || 0, tokenDaCache: tong.tokenDaCache || 0, tokenTraVe: tong.tokenTraVe || 0, usd: lam(tong.usd), appCheck: ac(tong.appCheck) },
     nguoi: snapNguoi.docs.map((d) => {
       const x = d.data();
-      return { email: x.email || "(không rõ)", soLuot: x.soLuot || 0, tokenGuiLen: x.tokenGuiLen || 0, tokenTraVe: x.tokenTraVe || 0, usd: lam(x.usd), theoTinhNang: x.theoTinhNang || {} };
+      return { email: x.email || "(không rõ)", soLuot: x.soLuot || 0, tokenGuiLen: x.tokenGuiLen || 0, tokenTraVe: x.tokenTraVe || 0, usd: lam(x.usd), theoTinhNang: x.theoTinhNang || {}, appCheck: ac(x.appCheck) };
     }),
     troGiang: {
-      soLuot: tg.soLuot || 0, usd: lam(tg.usd),
+      soLuot: tg.soLuot || 0, usd: lam(tg.usd), appCheck: ac(tg.appCheck),
       khoa: snapKhoa.docs.map((d) => ({ maKhoa: d.id, tenKhoa: d.data().tenKhoa || "", soLuot: d.data().soLuot || 0, usd: lam(d.data().usd) })),
     },
     lichSu: cacNgay.map((d, i) => ({
@@ -656,6 +672,8 @@ async function xuLyQuanTri(nguoiDung, than) {
       usd: lam(lichSu[i].exists ? lichSu[i].data().usd : 0),
       soLuot: lichSu[i].exists ? lichSu[i].data().soLuot || 0 : 0,
       troGiangUsd: lam(lichSuTroGiang[i].exists ? lichSuTroGiang[i].data().usd : 0),
+      appCheck: ac(lichSu[i].exists ? lichSu[i].data().appCheck : null),
+      troGiangAppCheck: ac(lichSuTroGiang[i].exists ? lichSuTroGiang[i].data().appCheck : null),
     })),
   };
 }
@@ -675,11 +693,11 @@ async function xuLyQuanTri(nguoiDung, than) {
 //   - Mỗi ngày: mỗi học viên 60 lượt, mỗi địa chỉ IP 150 lượt, mỗi bài 800 lượt.
 //   - Cầu dao riêng: tổng chi cho trợ giảng mỗi ngày không vượt troGiangUsdMoiNgay (mặc định 0,3 USD),
 //     tách hẳn khỏi ngân sách của người dùng đã đăng nhập.
-//   - App Check: có token thì kiểm; bật TRO_GIANG.batBuocAppCheck thì bắt buộc phải có.
+//   - App Check: có token thì kiểm; Admin tối cao bật "Bắt buộc App Check — trợ giảng học viên" trên app
+//     (hạn mức batBuocAppCheckTroGiang) thì bắt buộc phải có.
 // Bộ đếm: Firestore ai_tro_giang_days/{ngày}/{khoa|hoc_vien|ip}/{mã}.
 // ---------------------------------------------------------------------------
 const TRO_GIANG = {
-  batBuocAppCheck: false, // bật thành true SAU KHI app đã gắn App Check (xem docs/ai-gemini-huong-dan.md)
   moiHocVien: 60,
   moiIp: 150,
   moiKhoa: 800,
@@ -782,23 +800,44 @@ function layIp(req) {
   return require("crypto").createHash("sha256").update("tro-giang|" + ip).digest("hex").slice(0, 32);
 }
 
-// Trả về "hop_le" | "khong_co" | "sai" để ghi nhật ký. Khi CHƯA bắt buộc: thiếu hoặc sai vẫn cho qua
-// (chỉ ghi nhật ký) — giai đoạn theo dõi xem mọi học viên thật có gửi App Check hợp lệ không, trước khi
-// bật TRO_GIANG.batBuocAppCheck.
-async function kiemTraAppCheck(req) {
+// App Check — mã chứng minh yêu cầu đến từ ĐÚNG trang của app trên một trình duyệt thật (reCAPTCHA
+// Enterprise), dùng chung cho aiGemini và aiTroGiang. Trả "hop_le" | "khong_co" | "sai".
+//   batBuoc = false: chỉ THEO DÕI — đếm số lượt, vẫn cho qua (giai đoạn kiểm tra người dùng thật có gửi
+//                    mã hợp lệ không);
+//   batBuoc = true : thiếu/sai mã thì chặn. Công tắc nằm ở hạn mức (Admin tối cao bật/tắt trên app).
+// KHÔNG dùng nút "Enforce" trong Firebase Console — nút đó áp lên cả Database/Firestore/Storage.
+const LOI_APP_CHECK = {
+  aiGemini: "Không xác minh được trình duyệt. Đồng chí tải lại trang rồi thử lại nhé.",
+  aiTroGiang: "Trang học chưa được xác thực. Vui lòng tải lại trang rồi thử lại.",
+};
+async function kiemTraAppCheck(req, batBuoc, nhan, dem) {
   const token = req.get("x-firebase-appcheck");
-  if (!token) {
-    if (TRO_GIANG.batBuocAppCheck) throw new LoiCoMa(401, "THIEU_APP_CHECK", "Trang học chưa được xác thực. Vui lòng tải lại trang rồi thử lại.");
-    return "khong_co";
+  let kq = "khong_co";
+  if (token) {
+    try {
+      await admin.appCheck().verifyToken(token);
+      kq = "hop_le";
+    } catch (e) {
+      kq = "sai";
+      console.warn(`[${nhan}] App Check không hợp lệ${batBuoc ? "" : " (chưa bắt buộc nên vẫn cho qua)"}:`, e && e.message);
+    }
   }
-  try {
-    await admin.appCheck().verifyToken(token);
-    return "hop_le";
-  } catch (e) {
-    if (TRO_GIANG.batBuocAppCheck) throw new LoiCoMa(401, "APP_CHECK_SAI", "Trang học chưa được xác thực. Vui lòng tải lại trang rồi thử lại.");
-    console.warn("[aiTroGiang] App Check không hợp lệ (chưa bắt buộc nên vẫn cho qua):", e && e.message);
-    return "sai";
+  if (dem) dem(kq);
+  if (batBuoc && kq !== "hop_le") {
+    throw new LoiCoMa(401, kq === "sai" ? "APP_CHECK_SAI" : "THIEU_APP_CHECK", LOI_APP_CHECK[nhan] || LOI_APP_CHECK.aiGemini);
   }
+  return kq;
+}
+// Đếm lượt App Check của AI chính (theo ngày và theo người) — Admin xem trong Cài đặt Admin → 🤖 AI.
+// Ghi không chờ (không làm chậm câu trả lời), lỗi ghi chỉ ghi nhật ký.
+function demAppCheck(kq, nguoiDung) {
+  const { docNgay, docNguoi } = refHanMuc(nguoiDung.uid);
+  const inc = admin.firestore.FieldValue.increment;
+  Promise.all([
+    docNgay.set({ appCheck: { [kq]: inc(1) } }, { merge: true }),
+    // usd: +0 để người bị chặn ngay từ đầu (chưa có chi phí) vẫn hiện trong danh sách xếp theo usd.
+    docNguoi.set({ appCheck: { [kq]: inc(1) }, email: nguoiDung.email, usd: inc(0) }, { merge: true }),
+  ]).catch((e) => console.error("[aiGemini] Không ghi được bộ đếm App Check:", e));
 }
 
 function kiemTraTroGiang(than) {
@@ -837,7 +876,13 @@ async function xuLyTroGiang(req, res) {
   const ghi = (obj) => { res.write(JSON.stringify(obj) + "\n"); };
 
   try {
-    const appCheck = await kiemTraAppCheck(req);
+    const hmAc = await layHanMuc();
+    const ngayAc = ngayVietNam();
+    const appCheck = await kiemTraAppCheck(req, hmAc.batBuocAppCheckTroGiang, "aiTroGiang", (kq) => {
+      admin.firestore().collection("ai_tro_giang_days").doc(ngayAc)
+        .set({ appCheck: { [kq]: admin.firestore.FieldValue.increment(1) } }, { merge: true })
+        .catch((e) => console.error("[aiTroGiang] Không ghi được bộ đếm App Check:", e));
+    });
     const yc = kiemTraTroGiang(req.body);
 
     const snap = await admin.database().ref(`trainings/${yc.maKhoa}`).once("value");
