@@ -43,6 +43,9 @@ Riêng "Nguồn vay": giá trị LƯU trong Firebase vẫn là chuỗi gốc
 - App Check (reCAPTCHA Enterprise) gửi kèm MỌI lượt gọi AI (`callAI`, `aiTroGiang`) — lớp thứ hai, KHÔNG
   thay đăng nhập. Bắt buộc hay chỉ theo dõi do 2 công tắc Admin tối cao bật trên app (Cài đặt Admin → 🤖 AI →
   🛡️ App Check); thao tác quản trị được miễn. KHÔNG bấm "Enforce" trong Firebase Console.
+- Máy chủ `aiGemini` chỉ phục vụ tài khoản thuộc một mã định danh (Chủ mã / có tên trong `grants`) hoặc Admin —
+  công tắc `chiTaiKhoanCoMaXa` (mặc định bật, Admin tối cao tắt tạm được). Màn hình 🤖 AI hiện cả tên model
+  THẬT Google trả lời (bí danh `gemini-flash-latest` có thể đổi) — đổi model thì soát lại `CAU_HINH.gia`.
 - Chưa đăng nhập Google thật (kể cả khách tham quan) thì KHÔNG được dùng AI — câu báo:
   "Đồng chí cần đăng nhập trước khi dùng tính năng này." (`AI_CAN_DANG_NHAP`).
 - Môi trường tham quan: `callAI()` KHÔNG gọi máy chủ mà trả câu trả lời MẪU soạn sẵn (`08e-ai-tham-quan.js`,

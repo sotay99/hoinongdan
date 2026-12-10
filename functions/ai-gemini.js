@@ -116,8 +116,11 @@ const HAN_MUC_MAC_DINH = {
   // false = chỉ THEO DÕI (đếm lượt hợp lệ/thiếu/sai, vẫn cho qua); true = chặn yêu cầu thiếu/sai.
   batBuocAppCheckAi: false,
   batBuocAppCheckTroGiang: false,
+  // Chỉ tài khoản đã gắn với một mã xã/phường (Chủ mã, hoặc Khách có tên trong danh sách chia sẻ của mã)
+  // hoặc Admin mới được dùng AI. Admin tối cao tắt được trên app nếu lỡ chặn nhầm người dùng thật.
+  chiTaiKhoanCoMaXa: true,
 };
-const HAN_MUC_CONG_TAC = ["batBuocAppCheckAi", "batBuocAppCheckTroGiang"];
+const HAN_MUC_CONG_TAC = ["batBuocAppCheckAi", "batBuocAppCheckTroGiang", "chiTaiKhoanCoMaXa"];
 const HAN_MUC_KHOANG = {
   soLuot: [1, 2000],
   tokenGuiLen: [10000, 20000000],
@@ -128,7 +131,7 @@ const HAN_MUC_KHOANG = {
 function chuanHoaHanMuc(raw) {
   const out = {};
   Object.keys(HAN_MUC_MAC_DINH).forEach((k) => {
-    if (HAN_MUC_CONG_TAC.includes(k)) { out[k] = raw && raw[k] === true; return; }
+    if (HAN_MUC_CONG_TAC.includes(k)) { out[k] = raw && typeof raw[k] === "boolean" ? raw[k] : HAN_MUC_MAC_DINH[k]; return; }
     const v = Number(raw && raw[k]);
     const [lo, hi] = HAN_MUC_KHOANG[k];
     out[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : HAN_MUC_MAC_DINH[k];
@@ -347,7 +350,11 @@ function tinhChiPhi(usage, soLanTimKiem) {
   );
 }
 
-async function ghiHanMuc(nguoiDung, action, usage, usd, laLuotCongCu) {
+// Khoá trong Firestore không nên có dấu chấm — đổi "." thành "," (đổi lại khi đọc: tenModelTuKhoa).
+const khoaModel = (m) => String(m || "").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\./g, ",").slice(0, 80);
+const tenModelTuKhoa = (k) => String(k || "").replace(/,/g, ".");
+
+async function ghiHanMuc(nguoiDung, action, usage, usd, laLuotCongCu, model) {
   const { docNgay, docNguoi } = refHanMuc(nguoiDung.uid);
   const inc = admin.firestore.FieldValue.increment;
   const congDon = {
@@ -360,7 +367,7 @@ async function ghiHanMuc(nguoiDung, action, usage, usd, laLuotCongCu) {
   };
   try {
     await Promise.all([
-      docNgay.set(congDon, { merge: true }),
+      docNgay.set(model ? { ...congDon, model: { [khoaModel(model)]: inc(1) } } : congDon, { merge: true }),
       docNguoi.set({ ...congDon, email: nguoiDung.email, theoTinhNang: { [action]: inc(laLuotCongCu ? 0 : 1) } }, { merge: true }),
     ]);
   } catch (e) {
@@ -451,7 +458,7 @@ async function moLuongGemini(yc, apiKey, signal) {
 
 // Đọc luồng SSE của Gemini, gọi onChu(đoạn chữ) mỗi khi có chữ mới.
 async function docLuongGemini(res, onChu) {
-  const ketQua = { text: "", goiCongCu: [], usageGoc: null, lyDo: "", nguon: [], soLanTimKiem: 0, biChan: "" };
+  const ketQua = { text: "", goiCongCu: [], usageGoc: null, lyDo: "", nguon: [], soLanTimKiem: 0, biChan: "", model: "" };
   const reader = res.body.getReader();
   const decoder = new TextDecoder("utf-8");
   let dem = "";
@@ -459,6 +466,8 @@ async function docLuongGemini(res, onChu) {
     if (obj.error) throw new LoiCoMa(502, "AI_LOI", `AI gặp lỗi: ${obj.error.message || "không rõ"}`);
     if (obj.promptFeedback && obj.promptFeedback.blockReason) ketQua.biChan = obj.promptFeedback.blockReason;
     if (obj.usageMetadata) ketQua.usageGoc = obj.usageMetadata;
+    // Tên model THẬT Google đã dùng (bí danh "-latest" có thể được Google chuyển sang model khác bất cứ lúc nào).
+    if (obj.modelVersion) ketQua.model = String(obj.modelVersion).slice(0, 80);
     const c = obj.candidates && obj.candidates[0];
     if (!c) return;
     if (c.finishReason) ketQua.lyDo = c.finishReason;
@@ -545,6 +554,7 @@ async function xuLy(req, res) {
     // App Check trục trặc thì Admin tối cao vẫn vào tắt được công tắc bắt buộc.
     const hmAc = await layHanMuc();
     const appCheck = await kiemTraAppCheck(req, hmAc.batBuocAppCheckAi, "aiGemini", (kq) => demAppCheck(kq, nguoiDung));
+    if (hmAc.chiTaiKhoanCoMaXa) await kiemTraThanhVienXa(nguoiDung);
     yc = kiemTraYeuCau(req.body);
     await kiemTraHanMuc(nguoiDung.uid, yc.uocTokenGuiLen);
 
@@ -570,8 +580,8 @@ async function xuLy(req, res) {
 
     const usage = kq.usageGoc ? usageTuGoc(kq.usageGoc) : { tokenGuiLen: yc.uocTokenGuiLen, tokenDaCache: 0, tokenTraVe: Math.ceil(kq.text.length / 3) };
     const usd = tinhChiPhi(usage, kq.soLanTimKiem);
-    await ghiHanMuc(nguoiDung, yc.action, usage, usd, yc.laLuotCongCu);
-    console.log(`[aiGemini] ${nguoiDung.uid} ${yc.action} appCheck=${appCheck} gửi=${usage.tokenGuiLen} cache=${usage.tokenDaCache} trả=${usage.tokenTraVe} usd=${usd.toFixed(5)} lý do=${kq.lyDo || "-"}`);
+    await ghiHanMuc(nguoiDung, yc.action, usage, usd, yc.laLuotCongCu, kq.model);
+    console.log(`[aiGemini] ${nguoiDung.uid} ${yc.action} model=${kq.model || "-"} appCheck=${appCheck} gửi=${usage.tokenGuiLen} cache=${usage.tokenDaCache} trả=${usage.tokenTraVe} usd=${usd.toFixed(5)} lý do=${kq.lyDo || "-"}`);
 
     if (!kq.text.trim() && !kq.goiCongCu.length) {
       const biChan = kq.biChan || kq.lyDo === "SAFETY" || kq.lyDo === "PROHIBITED_CONTENT";
@@ -619,6 +629,64 @@ async function vaiTroQuanTri(nguoiDung) {
   }
 }
 
+// ---- Chỉ tài khoản thuộc một mã xã/phường mới được dùng AI ----
+// Đối chiếu HAI CHIỀU trong Realtime Database: "ví mã xã" của tài khoản (users/{khoá email}/wards) chỉ để
+// tìm mã ứng viên; quyết định dựa trên CẤU HÌNH CỦA MÃ ĐÓ (data/{mã}/config): mã chưa bị xoá VÀ tài khoản
+// là Chủ mã (ownerEmail) hoặc có tên trong danh sách chia sẻ (grants). Chủ mã gỡ ai khỏi danh sách chia sẻ
+// thì người đó mất quyền dùng AI trong vòng ~10 phút (bộ nhớ đệm). Admin/Admin tối cao luôn được dùng.
+// LƯU Ý: Realtime Database đang mở ghi công khai (giai đoạn thử nghiệm) nên lớp này chặn được người lạ
+// đăng nhập tình cờ, chưa chặn được kẻ cố tình tự dựng dữ liệu giả — mức thiệt hại tối đa vẫn do cầu dao
+// tổng mỗi ngày giới hạn. Đóng luật Realtime Database thì lớp này mới chắc chắn hoàn toàn.
+const MA_XA_TOI_DA_KIEM = 20;
+const boNhoThanhVien = new Map(); // uid -> { ok, luc }
+async function laThanhVienXa(nguoiDung) {
+  const email = String(nguoiDung.email || "").toLowerCase();
+  if (!email || !nguoiDung.emailDaXacMinh) return false;
+  if (await vaiTroQuanTri(nguoiDung)) return true;
+  const db = admin.database();
+  const khoa = emailSangKhoa(email);
+  const snapVi = await db.ref(`users/${khoa}/wards`).once("value");
+  const cacMa = Object.keys(snapVi.val() || {}).filter((m) => /^[a-z0-9_-]{3,64}$/.test(m)).slice(0, MA_XA_TOI_DA_KIEM);
+  const kq = await Promise.all(cacMa.map(async (ma) => {
+    const [chu, daXoa, chiaSe] = await Promise.all([
+      db.ref(`data/${ma}/config/ownerEmail`).once("value"),
+      db.ref(`data/${ma}/config/deleted`).once("value"),
+      db.ref(`data/${ma}/config/grants/${khoa}/email`).once("value"),
+    ]);
+    if (daXoa.val() === true) return false;
+    return String(chu.val() || "").toLowerCase() === email || String(chiaSe.val() || "").toLowerCase() === email;
+  }));
+  return kq.some(Boolean);
+}
+async function kiemTraThanhVienXa(nguoiDung) {
+  const daNho = boNhoThanhVien.get(nguoiDung.uid);
+  // Nhớ "được" 10 phút, "không được" 1 phút (để người vừa tham gia mã xã dùng được ngay sau đó).
+  if (daNho && Date.now() - daNho.luc < (daNho.ok ? 600000 : 60000)) {
+    if (daNho.ok) return;
+  } else {
+    let ok;
+    try {
+      ok = await laThanhVienXa(nguoiDung);
+    } catch (e) {
+      // Không đọc được Realtime Database: cho qua (không làm sập AI của mọi người) — cầu dao vẫn canh tiền.
+      console.error("[aiGemini] Không kiểm tra được tài khoản thuộc mã xã, tạm cho qua:", e);
+      return;
+    }
+    if (boNhoThanhVien.size > 5000) boNhoThanhVien.clear();
+    boNhoThanhVien.set(nguoiDung.uid, { ok, luc: Date.now() });
+    if (ok) return;
+  }
+  console.warn(`[aiGemini] Chặn ${nguoiDung.email || nguoiDung.uid}: chưa thuộc mã xã/phường nào.`);
+  const { docNgay } = refHanMuc(nguoiDung.uid);
+  const inc = admin.firestore.FieldValue.increment;
+  Promise.all([
+    docNgay.set({ chanChuaThuocXa: inc(1) }, { merge: true }),
+    docNgay.collection("bi_chan").doc(nguoiDung.uid).set({ email: nguoiDung.email || "", soLan: inc(1), luc: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }),
+  ]).catch((e) => console.error("[aiGemini] Không ghi được bộ đếm bị chặn:", e));
+  throw new LoiCoMa(403, "CHUA_THUOC_XA",
+    "AI chỉ dành cho tài khoản đã tạo hoặc tham gia một mã định danh trong app. Đồng chí tạo hoặc tham gia mã trước (hoặc nhờ Chủ mã thêm tài khoản này vào danh sách chia sẻ) rồi thử lại nhé.");
+}
+
 function soNgayTruoc(n) {
   const d = new Date(Date.now() - n * 86400000);
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(d);
@@ -644,22 +712,26 @@ async function xuLyQuanTri(nguoiDung, than) {
   const ngay = /^\d{4}-\d{2}-\d{2}$/.test(String(than.ngay || "")) ? than.ngay : ngayVietNam();
   const docNgay = db.collection("ai_usage_days").doc(ngay);
   const cacNgay = Array.from({ length: 14 }, (_, i) => soNgayTruoc(i));
-  const [snapNgay, snapNguoi, snapTroGiang, snapKhoa, lichSu, lichSuTroGiang] = await Promise.all([
+  const [snapNgay, snapNguoi, snapTroGiang, snapKhoa, lichSu, lichSuTroGiang, snapBiChan] = await Promise.all([
     docNgay.get(),
     docNgay.collection("users").orderBy("usd", "desc").limit(200).get(),
     db.collection("ai_tro_giang_days").doc(ngay).get(),
     db.collection("ai_tro_giang_days").doc(ngay).collection("khoa").orderBy("usd", "desc").limit(50).get(),
     Promise.all(cacNgay.map((d) => db.collection("ai_usage_days").doc(d).get())),
     Promise.all(cacNgay.map((d) => db.collection("ai_tro_giang_days").doc(d).get())),
+    docNgay.collection("bi_chan").orderBy("soLan", "desc").limit(50).get(),
   ]);
   const tong = snapNgay.exists ? snapNgay.data() : {};
+  const doiModel = (m) => Object.entries(m || {}).map(([k, v]) => ({ ten: tenModelTuKhoa(k), soLuot: Number(v) || 0 })).sort((a, b) => b.soLuot - a.soLuot);
   const tg = snapTroGiang.exists ? snapTroGiang.data() : {};
   const ac = (x) => ({ hop_le: (x && x.hop_le) || 0, khong_co: (x && x.khong_co) || 0, sai: (x && x.sai) || 0 });
   return {
     ngay,
     vaiTro,
     hanMuc: await layHanMuc(),
-    tong: { soLuot: tong.soLuot || 0, tokenGuiLen: tong.tokenGuiLen || 0, tokenDaCache: tong.tokenDaCache || 0, tokenTraVe: tong.tokenTraVe || 0, usd: lam(tong.usd), appCheck: ac(tong.appCheck) },
+    modelCauHinh: CAU_HINH.model,
+    tong: { soLuot: tong.soLuot || 0, tokenGuiLen: tong.tokenGuiLen || 0, tokenDaCache: tong.tokenDaCache || 0, tokenTraVe: tong.tokenTraVe || 0, usd: lam(tong.usd), appCheck: ac(tong.appCheck), model: doiModel(tong.model), chanChuaThuocXa: tong.chanChuaThuocXa || 0 },
+    biChan: snapBiChan.docs.map((d) => ({ email: d.data().email || "(không rõ)", soLan: d.data().soLan || 0 })),
     nguoi: snapNguoi.docs.map((d) => {
       const x = d.data();
       return { email: x.email || "(không rõ)", soLuot: x.soLuot || 0, tokenGuiLen: x.tokenGuiLen || 0, tokenTraVe: x.tokenTraVe || 0, usd: lam(x.usd), theoTinhNang: x.theoTinhNang || {}, appCheck: ac(x.appCheck) };
@@ -674,6 +746,8 @@ async function xuLyQuanTri(nguoiDung, than) {
       soLuot: lichSu[i].exists ? lichSu[i].data().soLuot || 0 : 0,
       troGiangUsd: lam(lichSuTroGiang[i].exists ? lichSuTroGiang[i].data().usd : 0),
       appCheck: ac(lichSu[i].exists ? lichSu[i].data().appCheck : null),
+      model: doiModel(lichSu[i].exists ? lichSu[i].data().model : null),
+      chanChuaThuocXa: lichSu[i].exists ? lichSu[i].data().chanChuaThuocXa || 0 : 0,
       troGiangAppCheck: ac(lichSuTroGiang[i].exists ? lichSuTroGiang[i].data().appCheck : null),
     })),
   };
@@ -995,4 +1069,4 @@ exports.aiGemini = onRequest(
 );
 
 // Chỉ để kiểm thử cục bộ — index.js CHỈ xuất lại `aiGemini` và `aiTroGiang`, nên Firebase không thấy phần này.
-exports._kiemThu = { xuLy, xuLyTroGiang, kiemTraYeuCau, kiemTraTroGiang, tnLoiDanTroGiang, chuanHoaHanMuc, tinhChiPhi, usageTuGoc, CAU_HINH };
+exports._kiemThu = { laThanhVienXa, boNhoThanhVien, xuLy, xuLyTroGiang, kiemTraYeuCau, kiemTraTroGiang, tnLoiDanTroGiang, chuanHoaHanMuc, tinhChiPhi, usageTuGoc, CAU_HINH };

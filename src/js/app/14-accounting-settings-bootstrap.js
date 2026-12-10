@@ -2056,6 +2056,38 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
       </div>` : ''}
     </details>`;
   }
+  // 🧠 Model Google THẬT đã trả lời (bí danh "-latest" có thể bị Google chuyển sang model khác) — đổi model
+  // thì giá/cách trả lời có thể đổi theo: Admin thấy cảnh báo để soát lại bảng giá CAU_HINH.gia ở máy chủ.
+  function aiModelHtml(d){
+    const homNay = (d.tong && d.tong.model) || [];
+    const theoNgay = (d.lichSu||[]).filter(x=> (x.model||[]).length).map(x=> ({ ngay:x.ngay, chinh:x.model[0].ten, ds:x.model }));
+    const cacTen = Array.from(new Set(theoNgay.flatMap(x=> x.ds.map(m=> m.ten))));
+    const ngayCu = theoNgay[theoNgay.length-1];
+    const daDoi = cacTen.length > 1;
+    const chu = (ds)=> ds.map(m=> `${escapeHtml(m.ten)} (${aiSo(m.soLuot)} lượt)`).join(', ');
+    return `<details style="margin-top:8px;" ${daDoi ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;">🧠 Model Google đang trả lời${daDoi ? ' — <span style="color:#b54708;">⚠️ có đổi model</span>' : ''}</summary>
+      <p class="sub" style="margin:6px 0;font-size:12.5px;">Máy chủ gọi bí danh <b>${escapeHtml(d.modelCauHinh || 'gemini-flash-latest')}</b>; Google tự quyết định bí danh này trỏ tới model nào và có thể đổi bất cứ lúc nào. Dưới đây là tên model THẬT Google báo lại sau mỗi lượt.</p>
+      <div class="kv-row"><span>Hôm nay</span><span>${homNay.length ? chu(homNay) : 'chưa có lượt nào'}</span></div>
+      ${daDoi ? `<div class="sub" style="font-size:12.5px;color:#b54708;margin-top:4px;">⚠️ Trong 14 ngày qua đã có ${cacTen.length} model khác nhau. Khi model đổi, giá và cách trả lời có thể đổi theo: Admin đối chiếu giá mới ở ai.google.dev/pricing với bảng giá trong máy chủ (CAU_HINH.gia, tệp functions/ai-gemini.js) và thử lại vài tính năng AI chính.</div>` : (ngayCu ? `<div class="sub" style="font-size:12px;margin-top:4px;">Không đổi model từ ngày ${escapeHtml(ngayCu.ngay.slice(5).split('-').reverse().join('/'))} (ngày cũ nhất có số liệu trong 14 ngày).</div>` : '')}
+      ${theoNgay.length ? `<div style="border-top:1px solid var(--line);padding-top:6px;margin-top:6px;font-size:12px;">${theoNgay.map(x=> `<div style="display:grid;grid-template-columns:52px 1fr;gap:6px;padding:2px 0;"><span>${escapeHtml(x.ngay.slice(5).split('-').reverse().join('/'))}</span><span>${chu(x.ds)}</span></div>`).join('')}</div>` : ''}
+    </details>`;
+  }
+  // 👥 Ai được dùng AI: chỉ tài khoản thuộc một mã định danh (Chủ mã / Khách trong danh sách chia sẻ) hoặc Admin.
+  function aiThanhVienHtml(d, moSan){
+    const hm = d.hanMuc || {}, sieu = d.vaiTro === 'sieu', bat = hm.chiTaiKhoanCoMaXa !== false;
+    const ds = d.biChan || [];
+    const lichSu = (d.lichSu||[]).filter(x=> x.chanChuaThuocXa);
+    return `<details style="margin-top:8px;" ${moSan ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;">👥 Ai được dùng AI${(d.tong && d.tong.chanChuaThuocXa) ? ` — hôm nay chặn ${aiSo(d.tong.chanChuaThuocXa)} lượt` : ''}</summary>
+      <p class="sub" style="margin:6px 0;font-size:12.5px;">Khi BẬT: chỉ tài khoản đã tạo hoặc tham gia một mã định danh (là Chủ mã, hoặc có tên trong danh sách chia sẻ của mã) và các Admin mới dùng được AI. Tài khoản Google lạ đăng nhập vào sẽ bị từ chối, không tốn tiền. Nếu thấy cán bộ thật bị chặn nhầm trong danh sách dưới đây, Admin tối cao tắt tạm ở đây (có hiệu lực trong khoảng 1 phút).</p>
+      <div class="kv-row"><span>Chỉ tài khoản thuộc một mã định danh</span><b style="color:${bat ? 'var(--primary,#2e7d32)' : '#b54708'};">${bat ? '🔒 Đang bật' : '🔓 Đang tắt (ai đăng nhập cũng dùng được)'}</b></div>
+      ${sieu ? `<button class="btn btn-ghost btn-sm" style="margin-top:4px;" data-ai-tv="${bat ? '0' : '1'}">${bat ? '🔓 Tắt tạm (cho mọi tài khoản đã đăng nhập)' : '🔒 Bật lại'}</button>` : ''}
+      <div style="border-top:1px solid var(--line);padding-top:6px;margin-top:6px;font-size:12.5px;">
+        <div style="font-weight:600;margin-bottom:2px;">Tài khoản bị chặn hôm nay (${aiSo(ds.length)})</div>
+        ${ds.length ? ds.map(x=> `<div class="kv-row" style="padding:2px 0;"><span>${escapeHtml(x.email)}</span><span>${aiSo(x.soLan)} lượt</span></div>`).join('') : '<div class="sub">Không có.</div>'}
+      </div>
+      ${lichSu.length ? `<div style="border-top:1px solid var(--line);padding-top:6px;margin-top:6px;font-size:12px;"><div style="font-weight:600;margin-bottom:2px;">Các ngày gần đây (số lượt bị chặn)</div>${lichSu.map(x=> `<div style="display:grid;grid-template-columns:52px 1fr;gap:6px;padding:2px 0;"><span>${escapeHtml(x.ngay.slice(5).split('-').reverse().join('/'))}</span><span>${aiSo(x.chanChuaThuocXa)}</span></div>`).join('')}</div>` : ''}
+    </details>`;
+  }
   function aiUsd(n){ return '$' + Number(n||0).toFixed(Number(n||0) < 1 ? 4 : 2); }
   function aiMucDungHtml(){
     const st = state.aiMucDung || {};
@@ -2085,7 +2117,9 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
           </div>`).join('') : '<div class="sub" style="padding:6px 0;">Hôm nay chưa ai dùng AI.</div>'}
       </details>
 
+      ${aiThanhVienHtml(d, st.moTv)}
       ${aiAppCheckHtml(d, st.moAc)}
+      ${aiModelHtml(d)}
 
       ${(tg.khoa||[]).length ? `<details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:600;">🎓 Trợ giảng theo bài tập huấn hôm nay</summary>
         ${tg.khoa.map(k=> `<div class="kv-row"><span>${escapeHtml(k.tenKhoa || k.maKhoa)}</span><span>${aiSo(k.soLuot)} lượt · ${aiUsd(k.usd)}</span></div>`).join('')}
@@ -2135,6 +2169,22 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
         aiMucDungVeLai();
       };
     });
+    const nutTv = document.querySelector('#adm-ai-usage [data-ai-tv]');
+    if(nutTv) nutTv.onclick = async ()=>{
+      const bat = nutTv.dataset.aiTv === '1';
+      const hoi = bat
+        ? 'Bật lại "Chỉ tài khoản thuộc một mã định danh mới được dùng AI"?\n\nTừ khoảng 1 phút nữa, tài khoản chưa tạo/tham gia mã định danh nào (và không phải Admin) sẽ bị từ chối khi dùng AI.'
+        : 'TẮT TẠM "Chỉ tài khoản thuộc một mã định danh mới được dùng AI"?\n\nTừ khoảng 1 phút nữa, BẤT KỲ tài khoản Google nào đăng nhập cũng dùng được AI (vẫn trong hạn mức mỗi người và cầu dao chung mỗi ngày). Chỉ nên tắt khi cán bộ thật bị chặn nhầm, xử lý xong thì bật lại.';
+      if(!confirm(hoi)) return;
+      nutTv.disabled = true; nutTv.textContent = 'Đang lưu…';
+      try{
+        const r = await aiQuanTri({ loai:'sua_han_muc', hanMuc:{ chiTaiKhoanCoMaXa: bat } });
+        if(state.aiMucDung && state.aiMucDung.duLieu) state.aiMucDung.duLieu.hanMuc = r.hanMuc;
+        state.aiMucDung.moTv = true;
+        showToast(bat ? 'Đã bật lại: chỉ tài khoản thuộc một mã định danh dùng được AI.' : 'Đã tắt tạm: mọi tài khoản đã đăng nhập dùng được AI.');
+      }catch(e){ alert(aiLoiHienThi(e, 'Không lưu được.')); }
+      aiMucDungVeLai();
+    };
     const luu = document.getElementById('adm-ai-hm-save');
     if(luu) luu.onclick = async ()=>{
       const hanMuc = {};
