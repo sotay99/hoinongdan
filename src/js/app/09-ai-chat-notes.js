@@ -36,7 +36,7 @@
       <button class="ai-close-fab preview-allow" id="qn-close-fab" title="Đóng Ghi chú nhanh">✕</button>
       <div class="ai-main ${state._qnSidebarCollapsed?'ai-sidebar-collapsed':''}" id="qn-main-panel">
         <div class="ai-header">🗒️ Ghi chú nhanh</div>
-        ${state.previewMode? `<div class="admin-view-banner" style="background:#7a5b00; color:#fff3cd;">⚠️ Đồng chí đang ở trạng thái tham quan, vui lòng đăng nhập hoặc tham gia bằng mã định danh để sử dụng tính năng này.</div>` : ''}
+        ${state.previewMode? `<div class="admin-view-banner" style="background:#7a5b00; color:#fff3cd;">🎭 Môi trường tham quan: AI trả lời bằng câu MẪU soạn sẵn để đồng chí xem thử, kết quả không được lưu. Đồng chí đăng nhập để dùng AI thật.</div>` : ''}
         <div class="ai-messages" id="qn-content-area" style="align-items:stretch;">
           <div class="ai-bubble assistant">Chào đồng chí! Đây là <b>Ghi chú nhanh</b> 📓 — gõ chữ, nói, hoặc tải ảnh/PDF/tài liệu vào khung bên dưới, AI sẽ đọc và biên tập sạch sẽ thành một ghi chú.<br><br>
           Ghi chú tạo xong được lưu vào <b>Trung tâm dữ liệu</b> (Bộ cá nhân) — đồng chí chọn thư mục lúc lưu, hoặc bấm lưu nhanh vào thư mục “Ghi chú nhanh”.</div>
@@ -3072,7 +3072,8 @@ Nếu chưa có đủ dữ liệu để trích xuất, KHÔNG thêm khối mã n
       wrap.querySelector('#qai-input').addEventListener('keydown', (e)=>{ if(e.key==='Enter' && e.ctrlKey){ e.preventDefault(); doSend(); } });
       // Bấm vào khung chat (có con trỏ văn bản) -> cũng cuộn xuống cuối luôn, y hệt hiệu ứng nút mũi tên xuống.
       wrap.querySelector('#qai-input').addEventListener('focus', ()=> scrollNearestModalToBottom(wrap));
-      wrap.querySelector('#qai-digest').onclick = ()=> runAiTurn();
+      const digestBtn = wrap.querySelector('#qai-digest'); // đã tiêu hoá rồi thì nút này không còn — đừng để lỗi null chặn các lệnh gắn phía sau
+      if(digestBtn) digestBtn.onclick = ()=> runAiTurn();
       const addBtn = wrap.querySelector('#qai-add');
       if(addBtn) addBtn.onclick = confirmAndAdd;
     }
@@ -3089,7 +3090,6 @@ Nếu chưa có đủ dữ liệu để trích xuất, KHÔNG thêm khối mã n
     }
 
     async function runAiTurn(){
-      if(state.previewMode){ alert('Đồng chí đang ở chế độ tham quan, vui lòng đăng nhập hoặc tham gia bằng mã định danh để sử dụng tính năng này.'); return; }
       if(busy) return;
       busy = true;
       const streamMsg = { role:'ai', text:'', streaming:true };
@@ -3247,6 +3247,7 @@ Nếu chưa có đủ dữ liệu để trích xuất, KHÔNG thêm khối mã n
     // cả trường hợp thiếu 1 phần lẫn thiếu hết, không cần hàm riêng nữa.)
     async function confirmAndAdd(){
       if(resultIsEmpty()) return;
+      if(aiTqChanLuu()) return;
       // BƯỚC 1: PHƯƠNG ÁN VAY thiếu bất kỳ trường bắt buộc nào -> CHẶN HẲN toàn bộ, bắt sửa lại trước
       // (không thể "bỏ qua" 1 phương án vay như cách xử lý người vay được, vì người vay khác có thể
       // đang phụ thuộc vào đúng phương án đó).

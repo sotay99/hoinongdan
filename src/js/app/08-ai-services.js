@@ -328,6 +328,9 @@ ${fileGenerationTrainingText()}`;
     const user = (typeof auth!=='undefined' && auth) ? auth.currentUser : null;
     return !!(user && !user.isAnonymous && !state.previewMode);
   }
+  // Được MỞ giao diện AI không: người đã đăng nhập (AI thật) hoặc khách tham quan (câu trả lời mẫu soạn sẵn,
+  // không gọi máy chủ — xem 08e-ai-tham-quan.js). Người vào bằng mã xã/phường vẫn phải đăng nhập.
+  function aiDuocDung(){ return aiCoTheDung() || isTourMode(); }
   // Đọc luồng NDJSON máy chủ AI trả về (dùng chung cho aiGemini và aiTroGiang):
   //   {"loai":"chu","t"} · {"loai":"goi_cong_cu","parts"} · {"loai":"xong",...} · {"loai":"loi","ma","loi"}
   async function aiDocLuongNdjson(res, onDelta){
@@ -368,6 +371,8 @@ ${fileGenerationTrainingText()}`;
   }
   async function callAI(messages, opts, onDelta){
     opts = opts || {};
+    // Môi trường tham quan: KHÔNG gọi máy chủ — trả câu mẫu soạn sẵn (08e-ai-tham-quan.js).
+    if(isTourMode()) return await aiMauThamQuan(messages, opts, onDelta);
     if(!aiCoTheDung()) throw aiLoi('CAN_DANG_NHAP', AI_CAN_DANG_NHAP);
     const user = auth.currentUser;
     let token;

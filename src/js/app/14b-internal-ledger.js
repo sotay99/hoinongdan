@@ -1624,6 +1624,7 @@ Nếu thiếu trường bắt buộc (date, content, amount) hoặc có chỗ m�
       wrap.querySelector('#lqai-view-file').onclick = ()=> renderLqaiDraftModal(draft, ()=> render(), ledger, el);
       wrap.querySelector('#lqai-add').onclick = ()=>{
         if(!draft.entries.length) return;
+        if(aiTqChanLuu()) return;
         const savedCount = ilCommitDraftEntries(ledger, draft.entries);
         draft.entries = [];
         closeImmediate();
@@ -1662,7 +1663,7 @@ Nếu thiếu trường bắt buộc (date, content, amount) hoặc có chỗ m�
       flashDraftButtonIfChanged(draftFlash, wrap.querySelector('#lqai-view-file'), JSON.stringify(draft));
       wrap.querySelector('#lqai-input').addEventListener('keydown', (e)=>{ if(e.key==='Enter' && e.ctrlKey){ e.preventDefault(); doSend(); } });
       wrap.querySelector('#lqai-input').addEventListener('focus', ()=> scrollNearestModalToBottom(wrap));
-      wrap.querySelector('#lqai-digest').onclick = ()=> runAiTurn();
+      const digestBtn = wrap.querySelector('#lqai-digest'); if(digestBtn) digestBtn.onclick = ()=> runAiTurn();
     }
     function doSend(){
       const inputEl = wrap.querySelector('#lqai-input');
@@ -1674,7 +1675,6 @@ Nếu thiếu trường bắt buộc (date, content, amount) hoặc có chỗ m�
       if(hasDigestedOnce){ render(); runAiTurn(); } else render();
     }
     async function runAiTurn(){
-      if(state.previewMode){ alert('Đồng chí đang ở chế độ tham quan, vui lòng đăng nhập hoặc tham gia bằng mã định danh để sử dụng tính năng này.'); return; }
       if(busy) return;
       busy = true;
       const streamMsg = { role:'ai', text:'', streaming:true };
@@ -1809,6 +1809,7 @@ Nếu thiếu trường bắt buộc (date, content, amount) hoặc có chỗ m�
       const saveAllBtn = wrap.querySelector('#lqd-save-all');
       if(saveAllBtn) saveAllBtn.onclick = ()=>{
         readFormIntoDraft();
+        if(aiTqChanLuu()) return;
         const savedCount = ilCommitDraftEntries(ledger, draft.entries);
         draft.entries = [];
         close();

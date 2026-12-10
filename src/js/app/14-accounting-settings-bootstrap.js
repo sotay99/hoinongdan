@@ -1039,7 +1039,7 @@
       <button class="ai-close-fab preview-allow" id="pg-close-fab" title="Đóng Tạo bài Tuyên truyền">✕</button>
       <div class="ai-main ${state._pgSidebarCollapsed?'ai-sidebar-collapsed':''}" id="pg-main-panel">
         <div class="ai-header">📣 Biên tập viên Tuyên truyền - Chàng Nông dân Thông minh</div>
-        ${state.previewMode? `<div class="admin-view-banner" style="background:#7a5b00; color:#fff3cd;">⚠️ Đồng chí đang ở trạng thái tham quan, vui lòng đăng nhập hoặc tham gia bằng mã định danh để sử dụng tính năng này.</div>` : ''}
+        ${state.previewMode? `<div class="admin-view-banner" style="background:#7a5b00; color:#fff3cd;">🎭 Môi trường tham quan: AI trả lời bằng câu MẪU soạn sẵn để đồng chí xem thử, kết quả không được lưu. Đồng chí đăng nhập để dùng AI thật.</div>` : ''}
         <div class="ai-messages" id="pg-messages">${messagesHtml}</div>
         ${chat && chat.hasVideoRole? `<div style="background:#7a1414; color:#fff; text-align:center; font-weight:800; font-size:13px; padding:10px 14px; margin:0 10% 8px; border-radius:10px; letter-spacing:.2px;">⚠️ CHỨC NĂNG TẠO VIDEO AI LÀ MỘT CHỨC NĂNG CAO CẤP. CHỨC NĂNG NÀY ĐANG ĐƯỢC NÂNG CẤP TRONG TƯƠNG LAI. NÊN HIỆN TẠI CÓ THỂ SẼ CÓ LỖI KHI TẠO VIDEO AI.</div>` : ''}
         <div class="pg-roles" style="padding:8px 10% 0;">${rolesHtml}</div>
@@ -1123,7 +1123,6 @@
 
     el.querySelectorAll('[data-pg-role]').forEach(btn=>{
       btn.onclick = ()=>{
-        if(state.previewMode){ alert('Đồng chí đang ở trạng thái tham quan, vui lòng đăng nhập hoặc tham gia bằng mã định danh để sử dụng tính năng này.'); return; }
         const role = PROPAGANDA_ROLES.find(r=>r.key===btn.dataset.pgRole);
         state._propagandaSuggestMenuOpen = false; // đóng menu gợi ý ngay sau khi đã chọn xong 1 lựa chọn
         if(role) sendPropagandaMessage(role.prompt, role.key==='video');
@@ -1224,7 +1223,6 @@
     }
     const confirmCreateBtn = document.getElementById('pg-confirm-create-btn');
     if(confirmCreateBtn) confirmCreateBtn.onclick = ()=>{
-      if(state.previewMode){ alert('Đồng chí đang ở trạng thái tham quan, vui lòng đăng nhập hoặc tham gia bằng mã định danh để sử dụng tính năng này.'); return; }
       sendPropagandaMessage('Tôi không cần bổ sung gì thêm, hãy tạo bài tuyên truyền ngay theo đúng phương án Chàng vừa đề xuất!');
     };
 
@@ -1279,7 +1277,6 @@
     const doSend = ()=>{
       if(state.propagandaSending) return;
       const v = inputEl.value; inputEl.value = '';
-      if(state.previewMode){ alert('Đồng chí đang ở trạng thái tham quan, vui lòng đăng nhập hoặc tham gia bằng mã định danh để sử dụng tính năng này.'); return; }
       sendPropagandaMessage(v);
     };
     if(sendBtn) sendBtn.onclick = doSend;
@@ -1967,6 +1964,13 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
     renderQuickNoteOverlay();
   }
   async function finalizeQuickNoteReview(useAI){
+    // Môi trường tham quan: tiêu hoá bằng câu mẫu rồi cho XEM kết quả, không hỏi nơi lưu, không lưu.
+    if(isTourMode()){
+      const text = state.quickNoteReviewText, files = (state.quickNoteReviewFiles||[]).slice();
+      state.quickNoteReviewMode = false; state.quickNoteReviewText = ''; state.quickNoteReviewFiles = []; state.quickNoteReviewTurns = [];
+      await aiTqGhiChuNhanh(text, files, useAI);
+      return;
+    }
     // Hỏi nơi lưu TRƯỚC khi xử lý: nếu người dùng huỷ ở modal thì giữ nguyên gói nội dung
     // đang chờ, không mất công tiêu hoá rồi mới phát hiện không có chỗ lưu.
     const target = await renderQuickNoteSaveTargetModal();
