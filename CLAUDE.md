@@ -45,6 +45,10 @@ Riêng "Nguồn vay": giá trị LƯU trong Firebase vẫn là chuỗi gốc
   🛡️ App Check); thao tác quản trị được miễn. KHÔNG bấm "Enforce" trong Firebase Console.
 - Chưa đăng nhập Google thật (kể cả khách tham quan) thì KHÔNG được dùng AI — câu báo:
   "Đồng chí cần đăng nhập trước khi dùng tính năng này." (`AI_CAN_DANG_NHAP`).
+- Môi trường tham quan: `callAI()` KHÔNG gọi máy chủ mà trả câu trả lời MẪU soạn sẵn (`08e-ai-tham-quan.js`,
+  bảng `AI_TQ_MAU` theo `tinhNang`, đúng định dạng luồng đó chờ, có nhãn "Câu trả lời MẪU"). Thêm tính năng AI mới
+  thì thêm câu mẫu vào đó; bước LƯU kết quả AI gọi `aiTqChanLuu()`. Mở giao diện AI dùng `aiDuocDung()` (đăng nhập
+  HOẶC tham quan); người vào bằng mã xã/phường vẫn phải đăng nhập.
 - Ngoại lệ hẹp duy nhất: trợ giảng trang học viên tập huấn → `aiTroGiang()` → máy chủ
   `aiTroGiang`; máy chủ tự dựng lời dặn từ `trainings/{mã}`, trình duyệt chỉ gửi chữ.
   Đừng mở rộng ngoại lệ này cho tính năng khác.

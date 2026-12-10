@@ -299,7 +299,7 @@ Module đang mở: "${hdTenModule(moduleId) || moduleId}"`;
       return;
     }
     if(cheDo === 'phan_tich' && !ptCoPhanTich(moduleId)){ showBigToast('Module này không có số liệu để phân tích.'); return; }
-    if(!aiCoTheDung()){ showBigToast(AI_CAN_DANG_NHAP); return; }
+    if(!aiDuocDung()){ showBigToast(AI_CAN_DANG_NHAP); return; }
     const hd = hdTrangThai();
     hdGanSuKienCuaSo();
     if(!state._hdDaTaiChat){ await loadAiChats(); state._hdDaTaiChat = true; }
@@ -502,7 +502,7 @@ Module đang mở: "${hdTenModule(moduleId) || moduleId}"`;
     const hd = hdTrangThai();
     text = String(text || '').trim();
     if(!text || hd.dangGui) return;
-    if(!aiCoTheDung()){ showBigToast(AI_CAN_DANG_NHAP); return; }
+    if(!aiDuocDung()){ showBigToast(AI_CAN_DANG_NHAP); return; }
     let chat = hdChat();
     if(!chat) chat = hdTaoDoanMoi(hd.module);
     const moduleId = hd.module;

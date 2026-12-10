@@ -3154,7 +3154,7 @@
       alert('Trình duyệt này không hỗ trợ ghi âm. Vui lòng dùng Google Chrome trên máy tính hoặc Android.'); return;
     }
     // AI chỉ dành cho người đã đăng nhập — báo ngay, khỏi ghi âm xong mới biết.
-    if(!aiCoTheDung()){ alert(AI_CAN_DANG_NHAP); return; }
+    if(!aiDuocDung()){ alert(AI_CAN_DANG_NHAP); return; }
     function updateMic2UiOnly(listening, processing){
       state['_'+prefix+'Mic2Processing'] = !!processing;
       const micLabelEl = document.querySelector(`[data-${prefix}-add="mic2"]`);

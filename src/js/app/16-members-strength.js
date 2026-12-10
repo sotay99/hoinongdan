@@ -1287,6 +1287,7 @@ QUY TẮC BẮT BUỘC:
 Nếu chưa đủ dữ liệu để trích xuất, KHÔNG thêm khối này, chỉ trò chuyện/hỏi lại bình thường.`;
   }
   async function mqaiConfirmAndAdd(latestResult, closeFn){
+    if(aiTqChanLuu()) return;
     if(!(latestResult.members||[]).length) return;
     const skipped = [];
     const toAdd = (latestResult.members||[]).filter((b,i)=>{
@@ -1503,7 +1504,7 @@ Nếu chưa đủ dữ liệu để trích xuất, KHÔNG thêm khối này, ch�
       flashDraftButtonIfChanged(draftFlash, wrap.querySelector('#mqai-view-file'), JSON.stringify(latestResult));
       wrap.querySelector('#mqai-input').addEventListener('keydown', (e)=>{ if(e.key==='Enter' && e.ctrlKey){ e.preventDefault(); doSend(); } });
       wrap.querySelector('#mqai-input').addEventListener('focus', ()=> scrollNearestModalToBottom(wrap));
-      wrap.querySelector('#mqai-digest').onclick = ()=> runAiTurn();
+      const digestBtn = wrap.querySelector('#mqai-digest'); if(digestBtn) digestBtn.onclick = ()=> runAiTurn(); // đã tiêu hoá thì nút này không còn
       const addBtn = wrap.querySelector('#mqai-add'); if(addBtn) addBtn.onclick = ()=> mqaiConfirmAndAdd(latestResult, closeImmediate);
     }
 
@@ -1516,7 +1517,6 @@ Nếu chưa đủ dữ liệu để trích xuất, KHÔNG thêm khối này, ch�
     }
 
     async function runAiTurn(){
-      if(state.previewMode){ alert('Đồng chí đang ở chế độ tham quan, vui lòng đăng nhập hoặc tham gia bằng mã định danh để sử dụng tính năng này.'); return; }
       if(busy) return;
       busy = true;
       const streamMsg = { role:'ai', text:'', streaming:true };

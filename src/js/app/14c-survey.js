@@ -274,6 +274,7 @@
   }
 
   async function saveSurveyDraft(){
+    if(isTourMode()){ alert('Đồng chí đang ở môi trường tham quan — biểu mẫu không được lưu. Đồng chí đăng nhập để dùng thật nhé.'); return false; }
     if(!surveyCanEdit()){ alert(state.surveySpace==='personal' ? 'Biểu mẫu cá nhân yêu cầu đăng nhập bằng tài khoản Google.' : 'Đồng chí không có quyền sửa Biểu mẫu dùng chung này.'); return false; }
     const d = state.surveyDraft;
     if(!d.title || !d.title.trim()){ alert('Vui lòng nhập tiêu đề biểu mẫu.'); return false; }
@@ -2535,7 +2536,6 @@ ${AI_DRAFT_REMINDER_RULE}`;
       if(hasDigestedOnce){ render(); runAiTurn(); } else render();
     }
     async function runAiTurn(){
-      if(state.previewMode){ alert('Đồng chí đang ở chế độ tham quan, vui lòng đăng nhập để sử dụng tính năng này.'); return; }
       if(busy) return;
       if(pendingAttachments.length){ messages.push({ role:'user', text:'', attachments: pendingAttachments }); pendingAttachments = []; }
       const binary = messages.filter(m=> m.role==='user').flatMap(m=> m.attachments||[]).filter(a=> a.base64);
@@ -2607,7 +2607,6 @@ ${AI_DRAFT_REMINDER_RULE}`;
   // Bộ hiển thị markdown của app chưa đọc tiêu đề "## …" -> đổi thành dòng chữ đậm.
   function surveyMd(t){ return renderMarkdownLite(String(t||'').replace(/^\s*#{1,6}\s*(.+?)\s*#*\s*$/gm, '**$1**')); }
   function surveyAiSummaryModal(draft, list, filterText){
-    if(state.previewMode){ alert('Đồng chí đang ở chế độ tham quan, vui lòng đăng nhập để sử dụng tính năng này.'); return; }
     if(!list.length){ alert('Chưa có phiếu nào để tóm tắt.'); return; }
     const wrap = document.createElement('div');
     wrap.className = 'modal-bg';
