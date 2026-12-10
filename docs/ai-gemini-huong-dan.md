@@ -249,6 +249,24 @@ Google thật; App Check là lớp thứ hai.
 5. TUYỆT ĐỐI không đụng **"Browser key (auto created by Firebase)"** ở
    **APIs & Services → Credentials** — đó là khoá Firebase của app, xoá là app chết.
 
+## Ai được dùng AI (👥) và model thật (🧠)
+
+Màn hình **Cài đặt Admin → 🤖 AI** có thêm 2 mục:
+
+- **👥 Ai được dùng AI** — công tắc `chiTaiKhoanCoMaXa` (Firestore `ai_cau_hinh/han_muc`, mặc định BẬT).
+  Khi bật, máy chủ `aiGemini` chỉ phục vụ tài khoản là **Chủ mã** hoặc có tên trong **danh sách chia sẻ**
+  (`grants`) của một mã định danh chưa bị xoá (`data/{mã}/config`), cùng các Admin. Tài khoản khác nhận câu
+  báo "AI chỉ dành cho tài khoản đã tạo hoặc tham gia một mã định danh…" và KHÔNG tốn token. Kết quả được
+  nhớ 10 phút (được) / 1 phút (bị chặn). Danh sách tài khoản bị chặn trong ngày hiện ngay tại mục này
+  (Firestore `ai_usage_days/{ngày}/bi_chan`). Cán bộ thật bị chặn nhầm: Admin tối cao bấm **Tắt tạm**.
+  Lưu ý: khi Realtime Database còn mở ghi công khai, lớp này chặn được người lạ đăng nhập tình cờ nhưng
+  chưa chặn được kẻ cố tình tự dựng dữ liệu giả — thiệt hại tối đa vẫn do cầu dao tổng mỗi ngày giới hạn.
+- **🧠 Model Google đang trả lời** — tên model THẬT Google báo lại sau mỗi lượt (`modelVersion`), đếm theo
+  ngày (`ai_usage_days/{ngày}.model`). Máy chủ gọi bí danh `gemini-flash-latest`, Google có thể chuyển bí
+  danh sang model khác bất cứ lúc nào. Khi mục này báo **⚠️ có đổi model**: đối chiếu giá mới ở
+  `https://ai.google.dev/pricing` với `CAU_HINH.gia` trong `functions/ai-gemini.js`, và thử lại vài tính
+  năng AI chính.
+
 ## Khi có lỗi
 
 - Hàm báo "Máy chủ AI chưa sẵn sàng (chưa đọc được bộ đếm hạn mức)" → chưa tạo
