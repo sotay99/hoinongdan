@@ -1683,13 +1683,15 @@ Nếu thiếu trường bắt buộc (date, content, amount) hoặc có chỗ m�
       try{
         const aiMessages = [{ role:'user', text: ilQuickAddSystemPrompt()+'\n'+AI_DRAFT_REMINDER_RULE }, { role:'assistant', text:'Đã hiểu, tôi sẽ tuân thủ đúng định dạng trả lời yêu cầu.' }];
         messages.forEach(m=>{
-          if(m===streamMsg) return;
+          if(m===streamMsg || m.loi) return; // Bong bóng báo lỗi (loi:true) chỉ để người dùng xem — KHÔNG gửi lại cho AI (nó là lượt "AI" giả).
           let t = m.text||'';
           if(m.attachments && m.attachments.length) t += ` (kèm ${m.attachments.length} tài liệu đính kèm)`;
           aiMessages.push({ role: m.role==='user'?'user':'assistant', text: t || '(tệp đính kèm)' });
         });
         aiMessages.push({ role:'user', text: `[Đây là "Hồ sơ đang soạn" ĐANG CÓ hiện tại (${draft.entries.length? 'do đồng chí trích xuất ở lượt trước, hoặc người dùng tự sửa' : 'hiện đang RỖNG, chưa có thông tin gì cả'}), hãy đọc kỹ rồi chỉnh sửa TRỰC TIẾP lên đúng hồ sơ này]:\n${JSON.stringify(draft)}` });
-        aiMessages.push({ role:'assistant', text:'Đã ghi nhận Hồ sơ đang soạn hiện tại.' });
+        // KHÔNG thêm câu trả lời giả của AI sau hồ sơ: lượt CUỐI phải là của người dùng (Gemini từ chối
+        // hội thoại kết thúc bằng lượt AI), và tệp đính kèm được gắn vào lượt người dùng cuối này.
+        aiMessages[aiMessages.length-1].text += AI_NHAC_YEU_CAU_MOI;
         const allAttachments = messages.filter(m=>m.role==='user').flatMap(m=>m.attachments||[]);
         const opts = allAttachments.length? { attachments: allAttachments } : {};
         const result = await callAI(aiMessages, Object.assign({ tinhNang:'thu_chi_noi_bo' }, opts), (partial)=>{
@@ -1715,7 +1717,7 @@ Nếu thiếu trường bắt buộc (date, content, amount) hoặc có chỗ m�
       }catch(err){
         messages.pop();
         console.error('Lỗi khi tiêu hoá tài liệu bằng AI:', err);
-        messages.push({ role:'ai', text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.`) });
+        messages.push({ role:'ai', loi:true, text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.`) });
       }
       busy = false; render();
     }

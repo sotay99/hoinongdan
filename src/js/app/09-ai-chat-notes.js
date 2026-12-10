@@ -3098,7 +3098,7 @@ Nếu chưa có đủ dữ liệu để trích xuất, KHÔNG thêm khối mã n
       try{
         const aiMessages = [{ role:'user', text: quickAddSystemPrompt()+'\n'+AI_DRAFT_REMINDER_RULE }, { role:'assistant', text:'Đã hiểu, tôi sẽ tuân thủ đúng định dạng trả lời yêu cầu.' }];
         messages.forEach(m=>{
-          if(m===streamMsg) return;
+          if(m===streamMsg || m.loi) return; // Bong bóng báo lỗi (loi:true) chỉ để người dùng xem — KHÔNG gửi lại cho AI (nó là lượt "AI" giả).
           if(m.isFileCard) return; // thẻ file không phải là 1 lượt hội thoại thật, bỏ qua ở đây — sẽ chèn riêng bản MỚI NHẤT bên dưới
           let t = m.text||'';
           if(m.attachments && m.attachments.length) t += ` (kèm ${m.attachments.length} tài liệu đính kèm)`;
@@ -3110,7 +3110,9 @@ Nếu chưa có đủ dữ liệu để trích xuất, KHÔNG thêm khối mã n
         // luôn đọc đúng hồ sơ NÀY trước khi trả lời, và chỉnh sửa TRỰC TIẾP lên đúng hồ sơ này — không
         // có hồ sơ/file nào khác.
         aiMessages.push({ role:'user', text: `[Đây là "Hồ sơ đang soạn" ĐANG CÓ hiện tại (${resultIsEmpty()? 'hiện đang RỖNG, chưa có thông tin gì cả — đây là hồ sơ khởi đầu' : (latestResult._manuallyEdited? 'người dùng đã TỰ SỬA THỦ CÔNG 1 số ô, hãy coi đây là sự thật mới nhất, đừng ghi đè lại theo suy đoán cũ của đồng chí' : 'do đồng chí trích xuất ở lượt trước')}), đây là hồ sơ DUY NHẤT — đồng chí PHẢI đọc kỹ hồ sơ này trước khi trả lời, và luôn chỉnh sửa TRỰC TIẾP lên đúng hồ sơ này (thêm/sửa/xoá tuỳ theo yêu cầu người dùng), không tạo ra 1 bản riêng biệt nào khác]:\n${JSON.stringify(latestResult)}` });
-        aiMessages.push({ role:'assistant', text:'Đã ghi nhận Hồ sơ đang soạn hiện tại, tôi sẽ dựa vào đây để tiếp tục thêm/sửa/xoá theo đúng yêu cầu.' });
+        // KHÔNG thêm câu trả lời giả của AI sau hồ sơ: lượt CUỐI phải là của người dùng (Gemini từ chối
+        // hội thoại kết thúc bằng lượt AI), và tệp đính kèm được gắn vào lượt người dùng cuối này.
+        aiMessages[aiMessages.length-1].text += AI_NHAC_YEU_CAU_MOI;
         const allAttachments = messages.filter(m=>m.role==='user').flatMap(m=>m.attachments||[]);
         const opts = allAttachments.length? { attachments: allAttachments } : {};
         const result = await callAI(aiMessages, Object.assign({ tinhNang:'them_nhanh_vay' }, opts), (partial)=>{
@@ -3153,7 +3155,7 @@ Nếu chưa có đủ dữ liệu để trích xuất, KHÔNG thêm khối mã n
       }catch(err){
         messages.pop(); // bỏ tin nhắn streaming tạm nếu có lỗi
         console.error('Lỗi khi tiêu hoá tài liệu bằng AI:', err);
-        messages.push({ role:'ai', text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.`) });
+        messages.push({ role:'ai', loi:true, text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message ? err.message : err}. Đồng chí thử lại nhé.`) });
       }
       busy = false; render();
     }
