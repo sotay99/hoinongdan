@@ -301,15 +301,23 @@ ${fileGenerationTrainingText()}`;
       return new TextDecoder('utf-8').decode(bytes);
     }catch(e){ return ''; }
   }
+  // Gắn vào cuối lượt "Hồ sơ đang soạn" (lượt CUỐI gửi cho AI) ở các bảng Thêm nhanh bằng AI.
+  const AI_NHAC_YEU_CAU_MOI = '\n\n[Dựa trên đúng hồ sơ này, hãy trả lời và thực hiện yêu cầu MỚI NHẤT của người dùng ở các tin nhắn phía trên.]';
   // Đổi danh sách tin nhắn của app sang dạng "contents" mà máy chủ nhận.
+  // LƯỚI AN TOÀN chung cho mọi tính năng AI:
+  //  - Tệp đính kèm gắn vào lượt NGƯỜI DÙNG cuối cùng (không phải lượt cuối bất kỳ — lượt cuối có thể là AI).
+  //  - Hội thoại kết thúc bằng lượt AI thì tự thêm một lượt người dùng ngắn: Gemini từ chối
+  //    ("Requests ending with a model turn are not supported").
+  const aiLaLuotAI = (m)=> !!(m && (m.role==='assistant' || m.role==='model' || m.role==='ai'));
   function aiDungContents(messages, attachments){
+    let viTriGanTep = -1;
+    messages.forEach((m, i)=>{ if(m && !Array.isArray(m.parts) && !aiLaLuotAI(m)) viTriGanTep = i; });
     const contents = messages.map((m, i)=>{
       // Lượt có sẵn "parts" thô (gọi công cụ / kết quả công cụ) thì chuyển nguyên trạng.
       if(m && Array.isArray(m.parts)) return { role: (m.role==='assistant' || m.role==='model') ? 'model' : 'user', parts: m.parts };
       const parts = [];
       let text = (m && m.text) || '';
-      const laCuoi = i === messages.length - 1;
-      if(laCuoi && attachments && attachments.length){
+      if(i === viTriGanTep && attachments && attachments.length){
         attachments.forEach(a=>{
           if(!a || !a.base64) return;
           const mime = String(a.mimeType || '').split(';')[0].trim().toLowerCase();
@@ -319,8 +327,12 @@ ${fileGenerationTrainingText()}`;
         });
       }
       if(text || !parts.length) parts.unshift({ text: text || '(trống)' });
-      return { role: (m && (m.role==='assistant' || m.role==='model' || m.role==='ai')) ? 'model' : 'user', parts };
+      return { role: aiLaLuotAI(m) ? 'model' : 'user', parts };
     });
+    if(contents.length && contents[contents.length - 1].role === 'model'){
+      console.warn('[AI] Hội thoại kết thúc bằng lượt AI — tự thêm lượt người dùng để Gemini nhận.');
+      contents.push({ role:'user', parts:[{ text:'(Hãy trả lời yêu cầu mới nhất của tôi ở trên.)' }] });
+    }
     return contents;
   }
   // Người đang dùng có được gọi AI không: phải đăng nhập Google thật (không phải khách tham quan).

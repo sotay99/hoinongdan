@@ -438,7 +438,8 @@ async function moLuongGemini(yc, apiKey, signal) {
       loiCuoi = new LoiCoMa(503, "AI_QUA_TAI", "Hệ thống AI của Google đang quá tải. Đồng chí thử lại sau ít phút nhé.");
       continue;
     }
-    if (res.status === 400) throw new LoiCoMa(400, "AI_TU_CHOI", `AI không xử lý được yêu cầu này: ${thongDiep}`);
+    // Câu gốc (tiếng Anh) của Google chỉ ghi vào log ở trên — người dùng nhận câu tiếng Việt dễ hiểu.
+    if (res.status === 400) throw new LoiCoMa(400, "AI_TU_CHOI", "AI chưa xử lý được yêu cầu này. Đồng chí thử lại nhé — nếu có tệp đính kèm, thử bớt tệp hoặc đổi sang ảnh/PDF rõ hơn.");
     if (res.status === 401 || res.status === 403) {
       console.error("[aiGemini] Khoá Gemini bị từ chối — kiểm tra bí mật GEMINI_API_KEY và thanh toán của khoá.");
       throw new LoiCoMa(502, "KHOA_AI_LOI", "Máy chủ AI đang gặp sự cố cấu hình. Đồng chí báo Admin kiểm tra giúp.");

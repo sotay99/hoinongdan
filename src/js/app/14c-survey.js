@@ -2545,14 +2545,16 @@ ${AI_DRAFT_REMINDER_RULE}`;
       try{
         const aiMessages = [{ role:'user', text: surveyAiSystemPrompt(mode, target) }, { role:'assistant', text:'Đã hiểu, tôi sẽ tuân thủ đúng quy tắc và định dạng trả lời.' }];
         messages.forEach(mm=>{
-          if(mm===stream) return;
+          if(mm===stream || mm.loi) return; // Bong bóng báo lỗi (loi:true) chỉ để người dùng xem — KHÔNG gửi lại cho AI (nó là lượt "AI" giả).
           let t = mm.text||'';
           (mm.attachments||[]).filter(a=> a.text).forEach(a=>{ t += `\n\n[Nội dung tệp "${a.name}"]\n${a.text}`; });
           (mm.attachments||[]).filter(a=> a.base64).forEach(a=>{ t += `\n(kèm tệp "${a.name}")`; });
           aiMessages.push({ role: mm.role==='user'? 'user' : 'assistant', text: t || '(tệp đính kèm)' });
         });
         aiMessages.push({ role:'user', text:`[Hồ sơ đang soạn HIỆN TẠI${resultIsEmpty()? ' (đang RỖNG)' : ' (có thể người dùng đã tự sửa)'}]:\n${JSON.stringify(surveyAiCompact(latest))}` });
-        aiMessages.push({ role:'assistant', text:'Đã ghi nhận Hồ sơ đang soạn hiện tại, tôi sẽ dựa vào đó để cập nhật.' });
+        // KHÔNG thêm câu trả lời giả của AI sau hồ sơ: lượt CUỐI phải là của người dùng (Gemini từ chối
+        // hội thoại kết thúc bằng lượt AI), và tệp đính kèm được gắn vào lượt người dùng cuối này.
+        aiMessages[aiMessages.length-1].text += AI_NHAC_YEU_CAU_MOI;
         const result = await callAI(aiMessages, { tinhNang:'khao_sat_soan', attachments: binary.map(a=>({ name:a.name, mimeType:a.mimeType, base64:a.base64 })) }, (partial)=>{
           stream.text = partial;
           const b = document.getElementById('sfai-streaming-bubble');
@@ -2570,7 +2572,7 @@ ${AI_DRAFT_REMINDER_RULE}`;
       }catch(err){
         messages.pop();
         console.error('[Khảo sát] Lỗi AI soạn biểu mẫu:', err);
-        messages.push({ role:'ai', text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message? err.message : err}. Đồng chí thử lại nhé.`) });
+        messages.push({ role:'ai', loi:true, text: aiLoiHienThi(err, `Xin lỗi, có lỗi xảy ra khi xử lý: ${err && err.message? err.message : err}. Đồng chí thử lại nhé.`) });
       }
       busy = false; render();
     }

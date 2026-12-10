@@ -754,14 +754,16 @@ ${AI_DRAFT_REMINDER_RULE}`;
       try{
         const aiMessages = [{ role:'user', text:schedSystemPrompt(people) }, { role:'assistant', text:'Đã hiểu, tôi sẽ tuân thủ đúng quy tắc và định dạng trả lời yêu cầu.' }];
         messages.forEach(m=>{
-          if(m===stream) return;
+          if(m===stream || m.loi) return; // Bong bóng báo lỗi (loi:true) chỉ để người dùng xem — KHÔNG gửi lại cho AI (nó là lượt "AI" giả).
           let t = m.text||'';
           (m.files||[]).filter(a=>a.text).forEach(a=>{ t += `\n\n[Nội dung tệp "${a.name}"]\n${a.text}`; });
           (m.files||[]).filter(a=>a.base64).forEach(a=>{ t += `\n(kèm tệp "${a.name}")`; });
           aiMessages.push({ role: m.role==='user'? 'user':'assistant', text: t || '(tệp đính kèm)' });
         });
         aiMessages.push({ role:'user', text:`[Hồ sơ đang soạn HIỆN TẠI${draft.events.length? '' : ' (đang RỖNG)'}]:\n${JSON.stringify({events:draft.events})}` });
-        aiMessages.push({ role:'assistant', text:'Đã ghi nhận Hồ sơ đang soạn hiện tại, tôi sẽ dựa vào đó để cập nhật.' });
+        // KHÔNG thêm câu trả lời giả của AI sau hồ sơ: lượt CUỐI phải là của người dùng (Gemini từ chối
+        // hội thoại kết thúc bằng lượt AI), và tệp đính kèm được gắn vào lượt người dùng cuối này.
+        aiMessages[aiMessages.length-1].text += AI_NHAC_YEU_CAU_MOI;
         const result = await callAI(aiMessages, { tinhNang:'lich_cong_tac', attachments: binary.map(a=>({ name:a.name, mimeType:a.mimeType, base64:a.base64 })) }, (partial)=>{
           stream.text = partial;
           const b = document.getElementById('sai-streaming');
@@ -779,7 +781,7 @@ ${AI_DRAFT_REMINDER_RULE}`;
       }catch(err){
         messages.pop();
         console.error('[Lịch công tác] Lỗi AI:', err);
-        messages.push({ role:'ai', text: aiLoiHienThi(err, `Xin lỗi, có lỗi khi xử lý: ${err&&err.message? err.message : err}. Đồng chí thử lại nhé.`) });
+        messages.push({ role:'ai', loi:true, text: aiLoiHienThi(err, `Xin lỗi, có lỗi khi xử lý: ${err&&err.message? err.message : err}. Đồng chí thử lại nhé.`) });
       }
       busy = false; render();
     }
