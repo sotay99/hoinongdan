@@ -40,6 +40,9 @@ Riêng "Nguồn vay": giá trị LƯU trong Firebase vẫn là chuỗi gốc
 - Khoá Gemini CHỈ nằm ở Secret Manager (`GEMINI_API_KEY`). Không bao giờ đưa khoá vào
   code, database, tin nhắn; không bảo người dùng gửi khoá cho Claude. Không đụng
   "Browser key (auto created by Firebase)".
+- App Check (reCAPTCHA Enterprise) gửi kèm MỌI lượt gọi AI (`callAI`, `aiTroGiang`) — lớp thứ hai, KHÔNG
+  thay đăng nhập. Bắt buộc hay chỉ theo dõi do 2 công tắc Admin tối cao bật trên app (Cài đặt Admin → 🤖 AI →
+  🛡️ App Check); thao tác quản trị được miễn. KHÔNG bấm "Enforce" trong Firebase Console.
 - Chưa đăng nhập Google thật (kể cả khách tham quan) thì KHÔNG được dùng AI — câu báo:
   "Đồng chí cần đăng nhập trước khi dùng tính năng này." (`AI_CAN_DANG_NHAP`).
 - Ngoại lệ hẹp duy nhất: trợ giảng trang học viên tập huấn → `aiTroGiang()` → máy chủ

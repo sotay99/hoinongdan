@@ -2021,6 +2021,37 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
     { k:'troGiangUsdMoiNgay', ten:'Ngân sách trợ giảng học viên / ngày (USD)', buoc:0.05 },
   ];
   function aiSo(n){ return Number(n||0).toLocaleString('vi-VN'); }
+  // App Check: { hop_le, khong_co, sai } → chữ ngắn "12/13 hợp lệ (92%) · thiếu mã 1 · sai 0".
+  function aiAcTong(x){ x = x || {}; return (x.hop_le||0) + (x.khong_co||0) + (x.sai||0); }
+  function aiAcChu(x){
+    x = x || {};
+    const tong = aiAcTong(x);
+    if(!tong) return 'chưa có lượt nào';
+    return `${aiSo(x.hop_le)}/${aiSo(tong)} hợp lệ (${Math.floor((x.hop_le||0)/tong*100)}%) · thiếu mã ${aiSo(x.khong_co)} · sai ${aiSo(x.sai)}`;
+  }
+  const AI_CONG_TAC_AC = [
+    { k:'batBuocAppCheckAi', ten:'AI trong app (người đã đăng nhập)', lay:(d)=> d.tong && d.tong.appCheck, layNgay:(x)=> x.appCheck },
+    { k:'batBuocAppCheckTroGiang', ten:'Trợ giảng học viên tập huấn', lay:(d)=> d.troGiang && d.troGiang.appCheck, layNgay:(x)=> x.troGiangAppCheck },
+  ];
+  function aiAppCheckHtml(d, moSan){
+    const hm = d.hanMuc || {}, sieu = d.vaiTro === 'sieu';
+    const lichSu = (d.lichSu||[]).filter(x=> aiAcTong(x.appCheck) || aiAcTong(x.troGiangAppCheck));
+    return `<details style="margin-top:8px;" ${moSan ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;">🛡️ App Check — chống gọi AI từ ngoài app</summary>
+      <p class="sub" style="margin:6px 0;font-size:12.5px;">App Check kiểm mỗi lượt gọi AI có đến từ đúng trang của app trên một trình duyệt thật hay không. <b>Đang theo dõi</b>: chỉ đếm, vẫn cho qua. <b>Đang bắt buộc</b>: lượt thiếu/sai mã bị chặn (người dùng được báo tải lại trang). Chỉ nên bật bắt buộc khi vài ngày liền gần như 100% lượt hợp lệ. Lỡ có người dùng thật bị chặn thì tắt lại ngay ở đây, có hiệu lực trong khoảng 1 phút.</p>
+      ${AI_CONG_TAC_AC.map(o=> `<div style="border-top:1px solid var(--line);padding:6px 0;">
+        <div class="kv-row" style="border:none;padding:0;"><span>${o.ten}</span><b style="color:${hm[o.k] ? 'var(--primary,#2e7d32)' : '#b54708'};">${hm[o.k] ? '🔒 Đang bắt buộc' : '👀 Đang theo dõi'}</b></div>
+        <div class="sub" style="font-size:12px;">Hôm nay: ${aiAcChu(o.lay(d))}</div>
+        ${sieu ? `<button class="btn btn-ghost btn-sm" style="margin-top:4px;" data-ai-ac="${o.k}" data-ai-ac-bat="${hm[o.k] ? '0' : '1'}">${hm[o.k] ? '🔓 Tắt bắt buộc (về theo dõi)' : '🔒 Bật bắt buộc'}</button>` : ''}
+      </div>`).join('')}
+      ${lichSu.length ? `<div style="border-top:1px solid var(--line);padding-top:6px;font-size:12px;">
+        <div style="font-weight:600;margin-bottom:2px;">Các ngày gần đây (hợp lệ / tổng lượt)</div>
+        ${lichSu.map(x=> `<div style="display:grid;grid-template-columns:52px 1fr 1fr;gap:6px;padding:2px 0;">
+          <span>${escapeHtml(x.ngay.slice(5).split('-').reverse().join('/'))}</span>
+          <span>AI: ${aiAcTong(x.appCheck) ? `${aiSo(x.appCheck.hop_le)}/${aiSo(aiAcTong(x.appCheck))}` : '—'}</span>
+          <span>Trợ giảng: ${aiAcTong(x.troGiangAppCheck) ? `${aiSo(x.troGiangAppCheck.hop_le)}/${aiSo(aiAcTong(x.troGiangAppCheck))}` : '—'}</span></div>`).join('')}
+      </div>` : ''}
+    </details>`;
+  }
   function aiUsd(n){ return '$' + Number(n||0).toFixed(Number(n||0) < 1 ? 4 : 2); }
   function aiMucDungHtml(){
     const st = state.aiMucDung || {};
@@ -2046,8 +2077,11 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
           <div style="border-top:1px solid var(--line);padding:6px 0;">
             <div class="kv-row" style="border:none;padding:0;"><span>${escapeHtml(n.email)}</span><b>${aiUsd(n.usd)}</b></div>
             <div class="sub" style="font-size:12px;">${aiSo(n.soLuot)}/${aiSo(hm.soLuot)} lượt · gửi ${aiSo(n.tokenGuiLen)} · trả ${aiSo(n.tokenTraVe)} token${Object.keys(n.theoTinhNang||{}).length ? ' · ' + Object.entries(n.theoTinhNang).filter(([,v])=> v>0).map(([k,v])=> `${escapeHtml(AI_TEN_TINH_NANG[k]||k)}: ${v}`).join(', ') : ''}</div>
+            ${aiAcTong(n.appCheck) ? `<div class="sub" style="font-size:12px;${(n.appCheck.khong_co||n.appCheck.sai) ? 'color:#b54708;' : ''}">🛡️ App Check: ${aiAcChu(n.appCheck)}</div>` : ''}
           </div>`).join('') : '<div class="sub" style="padding:6px 0;">Hôm nay chưa ai dùng AI.</div>'}
       </details>
+
+      ${aiAppCheckHtml(d, st.moAc)}
 
       ${(tg.khoa||[]).length ? `<details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:600;">🎓 Trợ giảng theo bài tập huấn hôm nay</summary>
         ${tg.khoa.map(k=> `<div class="kv-row"><span>${escapeHtml(k.tenKhoa || k.maKhoa)}</span><span>${aiSo(k.soLuot)} lượt · ${aiUsd(k.usd)}</span></div>`).join('')}
@@ -2079,6 +2113,24 @@ CHỈ trả lời bằng ĐÚNG 1 khối JSON hợp lệ, không thêm bất k�
   function aiMucDungNoiDay(){
     const nut = document.getElementById('adm-ai-usage-load');
     if(nut) nut.onclick = aiMucDungTai;
+    document.querySelectorAll('#adm-ai-usage [data-ai-ac]').forEach(nutAc=>{
+      nutAc.onclick = async ()=>{
+        const k = nutAc.dataset.aiAc, bat = nutAc.dataset.aiAcBat === '1';
+        const o = AI_CONG_TAC_AC.find(x=> x.k===k);
+        const hoi = bat
+          ? `Bật BẮT BUỘC App Check cho "${o.ten}"?\n\nTừ khoảng 1 phút nữa, lượt gọi AI thiếu hoặc sai mã App Check sẽ bị CHẶN (người dùng được báo tải lại trang). Chỉ nên bật khi vài ngày liền gần như 100% lượt hợp lệ.\n\nNếu có người dùng thật bị chặn, quay lại đây bấm "Tắt bắt buộc".`
+          : `Tắt bắt buộc App Check cho "${o.ten}"?\n\nMáy chủ sẽ quay về chỉ theo dõi: vẫn đếm số lượt hợp lệ/thiếu/sai nhưng không chặn ai.`;
+        if(!confirm(hoi)) return;
+        nutAc.disabled = true; nutAc.textContent = 'Đang lưu…';
+        try{
+          const r = await aiQuanTri({ loai:'sua_han_muc', hanMuc:{ [k]: bat } });
+          if(state.aiMucDung && state.aiMucDung.duLieu) state.aiMucDung.duLieu.hanMuc = r.hanMuc;
+          state.aiMucDung.moAc = true;
+          showToast(bat ? 'Đã bật bắt buộc App Check (có hiệu lực trong khoảng 1 phút).' : 'Đã tắt bắt buộc App Check — quay về theo dõi.');
+        }catch(e){ alert(aiLoiHienThi(e, 'Không lưu được.')); }
+        aiMucDungVeLai();
+      };
+    });
     const luu = document.getElementById('adm-ai-hm-save');
     if(luu) luu.onclick = async ()=>{
       const hanMuc = {};
